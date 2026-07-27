@@ -1118,7 +1118,9 @@ function h2hProjection(market: string, side: string, games: ApiObject[]): number
 }
 
 function mainHitRates(market: string, side: string, pick: unknown, line: number | null, homeRecent: ApiObject[], awayRecent: ApiObject[], h2hGames: ApiObject[]): ApiObject {
-  if (line == null) return {};
+  const pickText = String(pick || "").toUpperCase();
+  const hasDirection = pickText.includes("OVER") || pickText.includes("UNDER") || pickText.includes("HOME_COVER") || pickText.includes("AWAY_COVER");
+  if (line == null || !hasDirection) return {};
   const splitGames = side === "away" ? awayRecent : homeRecent;
   const metric = (game: ApiObject) => {
     if (market === "total") return asNumber(game.total);
