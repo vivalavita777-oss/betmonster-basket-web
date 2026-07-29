@@ -207,6 +207,22 @@ main {
   font-weight: 700;
 }
 
+.rosterSourceMeta,
+.sourceUpdateText {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.rosterSourceMeta {
+  white-space: normal;
+}
+
+.sourceUpdateText {
+  margin: 3px 0 0;
+}
+
 .scoreWrap {
   text-align: right;
 }

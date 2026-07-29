@@ -7,6 +7,18 @@ export type ScoreBlock = {
   away?: number | null;
 };
 
+export type SourceUpdateBlock = {
+  status?: string | null;
+  source?: string | null;
+  updated_at?: string | null;
+  event_id?: string | number | null;
+};
+
+export type SourceUpdates = {
+  line?: SourceUpdateBlock | null;
+  roster?: SourceUpdateBlock | null;
+};
+
 export type MatchDetailResponse = {
   game_id: string;
   league?: string | null;
@@ -21,6 +33,7 @@ export type MatchDetailResponse = {
   flags?: { has_live?: boolean; has_postgame?: boolean; has_signals?: boolean } | null;
   market?: ApiObject | null;
   model_summary?: ApiObject | null;
+  source_updates?: SourceUpdates | null;
   calculation_source?: string | null;
   calculation_revision?: string | null;
   roster_state?: string | null;
@@ -216,6 +229,7 @@ export type MatchAnalyticsResponse = {
   roster_as_of?: string | null;
   tipoff_at?: string | null;
   match?: ApiObject | null;
+  source_updates?: SourceUpdates | null;
   models?: Record<string, ModelBlock | ApiObject | null> | null;
   markets?: {
     main?: ApiObject | null;

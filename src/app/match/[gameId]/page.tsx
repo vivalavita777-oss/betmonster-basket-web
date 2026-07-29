@@ -107,6 +107,8 @@ export default async function MatchPage({
     source_conflicts: displayAnalytics.source_conflicts,
     roster_integrity: displayAnalytics.roster_integrity,
     source_timestamps: {
+      line_updated_at: match.source_updates?.line?.updated_at,
+      roster_updated_at: match.source_updates?.roster?.updated_at,
       calculated_at: displayAnalytics.calculated_at,
       roster_as_of: displayAnalytics.roster_as_of,
       tipoff_at: displayAnalytics.tipoff_at,
@@ -339,6 +341,8 @@ function MatchHero({ match, markets }: { match: MatchDetailResponse; markets: Ap
   const winner = asObject(asObject(markets).winner);
   const homeOdds = asNumber(winner.home_odds);
   const awayOdds = asNumber(winner.away_odds);
+  const rosterUpdate = match.source_updates?.roster;
+  const rosterStatus = formatRosterStatus(rosterUpdate?.status);
   return (
     <header className="matchHero">
       <div>
@@ -352,6 +356,9 @@ function MatchHero({ match, markets }: { match: MatchDetailResponse; markets: Ap
           <span className="vsText">Vs</span>
           <span>{match.away_team || "Away"}</span>
           <span className="teamOdd">{formatNum(awayOdds, 2)}</span>
+          <span className="rosterSourceMeta">
+            (Roster: {rosterStatus} · upd: {formatSourceDateTime(rosterUpdate?.updated_at)})
+          </span>
         </h1>
       </div>
       <LiveHeroScore match={match} />
@@ -428,7 +435,10 @@ function LineMarketsSection({ analytics, prematch, frozen, match }: { analytics:
   return (
     <section className="panel lineMarketsPanel" id="line-markets">
       <div className="panelHeader">
-        <h2>Line Markets</h2>
+        <div>
+          <h2>Line Markets</h2>
+          <p className="sourceUpdateText">upd: {formatSourceDateTime(match.source_updates?.line?.updated_at)}</p>
+        </div>
         <StatusPill label={`${matrixRows.length} MARKET ROWS`} tone="neutral" />
       </div>
       <div className="lineSubTabs">
@@ -460,6 +470,31 @@ function LineMarketsSection({ analytics, prematch, frozen, match }: { analytics:
       </div>
     </section>
   );
+}
+
+function formatRosterStatus(value?: string | null): string {
+  const status = String(value || "").toLowerCase();
+  if (status === "confirmed") return "Confirmed";
+  if (status === "expected" || status === "projected") return "Expected";
+  if (status === "partial") return "Partial";
+  return "-";
+}
+
+function formatSourceDateTime(value?: string | null): string {
+  if (!value) return "-";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "-";
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Europe/Moscow",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(date);
+  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((item) => item.type === type)?.value || "";
+  return `${part("day")}-${part("month")}-${part("year")} ${part("hour")}:${part("minute")}`;
 }
 
 function UnifiedMarketTable({ eyebrow, title, rows, match }: { eyebrow: string; title: string; rows: ApiObject[]; match: MatchDetailResponse }) {
