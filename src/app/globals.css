@@ -352,7 +352,7 @@ main {
   border-bottom: 1px solid var(--line);
 }
 
-.matchTabNav label,
+.matchTabNav a,
 .subTabNav label {
   cursor: pointer;
   color: var(--muted);
@@ -360,14 +360,24 @@ main {
   border-radius: 8px;
   font-size: 14px;
   font-weight: 900;
+  text-decoration: none;
   white-space: nowrap;
   padding: 9px 13px;
 }
 
-.matchTabNav label:hover,
+.matchTabNav a:hover,
 .subTabNav label:hover {
   color: var(--text);
   background: #10243d;
+}
+
+.matchTabNav a.active {
+  color: #04130b;
+  background: #22c55e;
+}
+
+.matchTabPanel.active {
+  display: block;
 }
 
 .tabSpacer {

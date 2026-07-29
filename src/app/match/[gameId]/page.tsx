@@ -1,4 +1,6 @@
 import type { ReactNode } from "react";
+import Link from "next/link";
+import { redirect } from "next/navigation";
 
 import { ApiUnavailable } from "@/components/ApiUnavailable";
 import { LiveHeroScore, LiveMatchCenter, LiveMatchProvider, LiveResultComparison, SignalSummaryRail } from "@/components/match/LiveMatchCenter";
@@ -27,13 +29,14 @@ import type {
   LiveResponse,
   MatchAnalyticsResponse,
   MatchDetailResponse,
+  MatchPageResponse,
   PostgameResponse,
   PrematchResponse,
   SignalResponse,
 } from "@/lib/matchTypes";
 import { formatMatchDate, formatMatchTime } from "@/lib/time";
 
-type OptionalResult<T> = { data: T; error: string | null };
+type MatchTab = "lines" | "form" | "players" | "signals" | "recommendations" | "result" | "meta" | "live";
 
 const emptyPrematch: PrematchResponse = { available: false, data_quality: { reason: "prematch_unavailable" } };
 const emptyPostgame: PostgameResponse = { available: false };
@@ -41,46 +44,45 @@ const emptyRecommendations: RecommendationsResponse = { count: 0, limit: 0, offs
 const emptyFrozen: FrozenPrematchResponse = { available: false, source: "fallback_ledger", partial: true, items: [] };
 const emptyAnalytics: MatchAnalyticsResponse = { version: "match_analytics_v2", markets: {}, team_profiles: {}, player_profiles: [], player_props: [], period_profiles: {}, lineups: {}, data_quality: { overall: "partial", missing_blocks: ["analytics"] } };
 
-export default async function MatchPage({ params }: { params: Promise<{ gameId: string }> }) {
+export default async function MatchPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ gameId: string }>;
+  searchParams: Promise<{ tab?: string | string[] }>;
+}) {
   const { gameId } = await params;
-  let match: MatchDetailResponse;
+  const query = await searchParams;
+  const requestedTab = Array.isArray(query.tab) ? query.tab[0] : query.tab;
+  const activeTab = normalizeMatchTab(requestedTab);
+  let pageData: MatchPageResponse;
 
   try {
-    match = await serverApiGet<MatchDetailResponse>(`/api/v1/public/basket/matches/${gameId}`);
+    const sections = sectionsForTab(activeTab);
+    pageData = await serverApiGet<MatchPageResponse>(
+      `/api/v1/public/basket/matches/${gameId}/page?sections=${encodeURIComponent(sections)}`,
+    );
   } catch {
     return <ApiUnavailable title="Match API unavailable" />;
   }
 
-  const [prematchResult, postgameResult, recsResult, frozenResult, analyticsResult, signalsResult] = await Promise.all([
-    optionalApiGet(`/api/v1/public/basket/matches/${gameId}/prematch`, emptyPrematch),
-    optionalApiGet(`/api/v1/public/basket/matches/${gameId}/postgame`, emptyPostgame),
-    optionalApiGet(`/api/v1/public/basket/matches/${gameId}/recommendations`, emptyRecommendations),
-    optionalApiGet(`/api/v1/public/basket/matches/${gameId}/frozen-prematch`, emptyFrozen),
-    optionalApiGet(`/api/v1/public/basket/matches/${gameId}/analytics`, emptyAnalytics),
-    optionalApiGet(`/api/v1/public/basket/matches/${gameId}/signals`, { game_id: gameId, available: true, count: 0, reason: "no_public_signals", items: [] } as SignalResponse),
-  ]);
-
-  const prematch = prematchResult.data;
-  const postgame = postgameResult.data;
-  const recs = recsResult.data;
-  const frozen = frozenResult.data;
-  const analytics = analyticsResult.data;
-  const initialSignals = signalsResult.data;
+  const match = pageData.match;
+  const prematch = pageData.prematch || emptyPrematch;
+  const postgame = pageData.postgame || emptyPostgame;
+  const recs = pageData.recommendations || emptyRecommendations;
+  const frozen = pageData.frozen || emptyFrozen;
+  const analytics = pageData.analytics || emptyAnalytics;
+  const initialSignals = pageData.signals || { game_id: gameId, available: true, count: 0, reason: "no_public_signals", items: [] } as SignalResponse;
   const liveSeed = initialLive(match);
   const frozenItems = frozenRecommendations(frozen);
   const displayAnalytics = selectDisplayAnalytics(match, analytics, frozen);
   const afterTipoff = isAfterTipoffStatus(match.status);
   const liveVisible = isLiveStatus(match.status);
+  if (activeTab === "live" && !liveVisible) {
+    redirect(`/match/${encodeURIComponent(gameId)}?tab=lines`);
+  }
   const modelSource = displayAnalytics.models || frozen.models || (!afterTipoff ? prematch.models || (asObject(match.model_summary) as FrozenPrematchResponse["models"]) : asObject(match.model_summary) as FrozenPrematchResponse["models"]) || {};
   const marketSource = asObject(displayAnalytics.markets?.main || frozen.markets || (!afterTipoff ? prematch.market || match.market : match.market || {}));
-  const endpointErrors = [
-    ["Prematch", prematchResult.error],
-    ["Postgame", postgameResult.error],
-    ["Recommendations", recsResult.error],
-    ["Frozen prematch", frozenResult.error],
-    ["Analytics", analyticsResult.error],
-    ["Signals", signalsResult.error],
-  ].filter(([, error]) => error);
   const jsonPayload: ApiObject = {
     schema_version: "match_analysis_export_v2",
     exported_at: new Date().toISOString(),
@@ -112,7 +114,7 @@ export default async function MatchPage({ params }: { params: Promise<{ gameId: 
     },
     ai_context: {
       purpose: "Basket Monster match center evaluation",
-      note: "Full export contains current client state and all match-page API sources available at render time.",
+      note: `Lazy export for active tab: ${activeTab}. Included API sections: ${pageData.included.join(", ")}.`,
     },
   };
   const compactJsonPayload: ApiObject = {
@@ -137,42 +139,33 @@ export default async function MatchPage({ params }: { params: Promise<{ gameId: 
 
       <section className="matchLayout">
         <div className="matchMain">
-          {endpointErrors.map(([label, error]) => <EndpointNotice key={label} label={label || "Endpoint"} error={error || ""} />)}
           <div className="matchTabs">
-            <input className="matchTabInput" type="radio" name="match-tabs" id="match-tab-lines" defaultChecked />
-            <input className="matchTabInput" type="radio" name="match-tabs" id="match-tab-form" />
-            <input className="matchTabInput" type="radio" name="match-tabs" id="match-tab-players" />
-            <input className="matchTabInput" type="radio" name="match-tabs" id="match-tab-signals" />
-            <input className="matchTabInput" type="radio" name="match-tabs" id="match-tab-recommendations" />
-            <input className="matchTabInput" type="radio" name="match-tabs" id="match-tab-result" />
-            <input className="matchTabInput" type="radio" name="match-tabs" id="match-tab-meta" />
-            {liveVisible ? <input className="matchTabInput" type="radio" name="match-tabs" id="match-tab-live" /> : null}
             <nav className="matchTabNav stickyTabs" aria-label="Match sections">
-              <label htmlFor="match-tab-lines">Line Markets</label>
-              <label htmlFor="match-tab-form">Team Form</label>
-              <label htmlFor="match-tab-players">Players</label>
-              <label htmlFor="match-tab-signals">Signals</label>
-              <label htmlFor="match-tab-recommendations">Recommendations</label>
-              <label htmlFor="match-tab-result">Result</label>
-              <label htmlFor="match-tab-meta">Meta</label>
-              {liveVisible ? <label htmlFor="match-tab-live">Live</label> : null}
+              <MatchTabLink gameId={gameId} tab="lines" activeTab={activeTab}>Line Markets</MatchTabLink>
+              <MatchTabLink gameId={gameId} tab="form" activeTab={activeTab}>Team Form</MatchTabLink>
+              <MatchTabLink gameId={gameId} tab="players" activeTab={activeTab}>Players</MatchTabLink>
+              <MatchTabLink gameId={gameId} tab="signals" activeTab={activeTab}>Signals</MatchTabLink>
+              <MatchTabLink gameId={gameId} tab="recommendations" activeTab={activeTab}>Recommendations</MatchTabLink>
+              <MatchTabLink gameId={gameId} tab="result" activeTab={activeTab}>Result</MatchTabLink>
+              <MatchTabLink gameId={gameId} tab="meta" activeTab={activeTab}>Meta</MatchTabLink>
+              {liveVisible ? <MatchTabLink gameId={gameId} tab="live" activeTab={activeTab}>Live</MatchTabLink> : null}
               <span className="tabSpacer" />
               <MatchJsonDownload payload={jsonPayload} compactPayload={compactJsonPayload} />
             </nav>
             <div className="matchTabPanels">
-              <div className="matchTabPanel tabPanelLines">
+              {activeTab === "lines" ? <div className="matchTabPanel active">
                 <LineMarketsSection analytics={displayAnalytics} prematch={prematch} frozen={frozen} match={match} />
-              </div>
-              <div className="matchTabPanel tabPanelForm">
+              </div> : null}
+              {activeTab === "form" ? <div className="matchTabPanel active">
                 <TeamFormSection analytics={displayAnalytics} match={match} />
-              </div>
-              <div className="matchTabPanel tabPanelPlayers">
+              </div> : null}
+              {activeTab === "players" ? <div className="matchTabPanel active">
                 <PlayersSection analytics={displayAnalytics} prematch={prematch} showProps={false} />
-              </div>
-              <div className="matchTabPanel tabPanelSignals">
+              </div> : null}
+              {activeTab === "signals" ? <div className="matchTabPanel active">
                 <StaticSignalsSection signals={initialSignals} />
-              </div>
-              <div className="matchTabPanel tabPanelRecommendations">
+              </div> : null}
+              {activeTab === "recommendations" ? <div className="matchTabPanel active">
                 <TopRecommendationsSection analytics={displayAnalytics} recs={recs} />
                 <section className="panel" id="recommendations">
                   <div className="panelHeader">
@@ -181,8 +174,8 @@ export default async function MatchPage({ params }: { params: Promise<{ gameId: 
                   </div>
                   {recs.items.length ? <RecommendationTable items={recs.items} /> : <div className="emptyCard">No published prematch recommendations yet. See Line Markets for unvalidated model candidates.</div>}
                 </section>
-              </div>
-              <div className="matchTabPanel tabPanelResult">
+              </div> : null}
+              {activeTab === "result" ? <div className="matchTabPanel active">
                 <LiveResultComparison
                   initialPostgame={postgame}
                   match={match}
@@ -190,8 +183,8 @@ export default async function MatchPage({ params }: { params: Promise<{ gameId: 
                   ledgerItems={recs.items}
                   initialSignals={initialSignals}
                 />
-              </div>
-              <div className="matchTabPanel tabPanelMeta">
+              </div> : null}
+              {activeTab === "meta" ? <div className="matchTabPanel active">
                 <MetaFooter
                   analytics={displayAnalytics}
                   frozen={frozen}
@@ -200,8 +193,8 @@ export default async function MatchPage({ params }: { params: Promise<{ gameId: 
                   signals={initialSignals}
                   postgame={postgame}
                 />
-              </div>
-              {liveVisible ? <div className="matchTabPanel tabPanelLive"><LiveMatchCenter /></div> : null}
+              </div> : null}
+              {liveVisible && activeTab === "live" ? <div className="matchTabPanel active"><LiveMatchCenter /></div> : null}
             </div>
           </div>
         </div>
@@ -211,12 +204,46 @@ export default async function MatchPage({ params }: { params: Promise<{ gameId: 
   );
 }
 
-async function optionalApiGet<T>(path: string, fallback: T): Promise<OptionalResult<T>> {
-  try {
-    return { data: await serverApiGet<T>(path), error: null };
-  } catch (error) {
-    return { data: fallback, error: error instanceof Error ? error.message : "request_failed" };
-  }
+function normalizeMatchTab(value?: string): MatchTab {
+  const tabs: MatchTab[] = ["lines", "form", "players", "signals", "recommendations", "result", "meta", "live"];
+  return tabs.includes(value as MatchTab) ? value as MatchTab : "lines";
+}
+
+function sectionsForTab(tab: MatchTab): string {
+  const sections: Record<MatchTab, string> = {
+    lines: "prematch,analytics",
+    form: "analytics",
+    players: "analytics,prematch",
+    signals: "signals",
+    recommendations: "analytics,recommendations",
+    result: "frozen,recommendations,postgame,signals",
+    meta: "prematch,analytics,frozen,signals,postgame",
+    live: "signals",
+  };
+  return sections[tab];
+}
+
+function MatchTabLink({
+  gameId,
+  tab,
+  activeTab,
+  children,
+}: {
+  gameId: string;
+  tab: MatchTab;
+  activeTab: MatchTab;
+  children: ReactNode;
+}) {
+  return (
+    <Link
+      href={`/match/${encodeURIComponent(gameId)}?tab=${tab}`}
+      className={activeTab === tab ? "active" : undefined}
+      aria-current={activeTab === tab ? "page" : undefined}
+      prefetch={false}
+    >
+      {children}
+    </Link>
+  );
 }
 
 function initialLive(match: MatchDetailResponse): LiveResponse {
@@ -395,9 +422,9 @@ function RecommendationCandidateCard({ row }: { row: ApiObject }) {
 
 function LineMarketsSection({ analytics, prematch, frozen, match }: { analytics: MatchAnalyticsResponse; prematch: PrematchResponse; frozen: FrozenPrematchResponse; match: MatchDetailResponse }) {
   const matrixRows = (analytics.projection_matrix?.rows || []).map(asObject);
-  const mainRows = matrixRows.filter(isMainMarketMatrixRow).map((row) => enrichMainMarketRow(row, analytics));
-  const shotRows = matrixRows.filter((row) => ["two_pm", "three_pm"].includes(String(row.market)));
-  const otherRows = matrixRows.filter((row) => !isMainMarketMatrixRow(row) && !["two_pm", "three_pm"].includes(String(row.market)));
+  const mainRows = withTotalComponents(matrixRows.filter(isMainMarketMatrixRow).map((row) => enrichMainMarketRow(row, analytics)));
+  const shotRows = withTotalComponents(matrixRows.filter((row) => ["two_pm", "three_pm"].includes(String(row.market))));
+  const otherRows = withTotalComponents(matrixRows.filter((row) => !isMainMarketMatrixRow(row) && !["two_pm", "three_pm"].includes(String(row.market))));
   return (
     <section className="panel lineMarketsPanel" id="line-markets">
       <div className="panelHeader">
@@ -474,7 +501,7 @@ function UnifiedMarketRow({ row, match }: { row: ApiObject; match: MatchDetailRe
       <td>{projectionEdgeCell(asNumber(models.m2), line, row)}</td>
       <td>{projectionEdgeCell(asNumber(models.m4), line, row)}</td>
       <td>{projectionEdgeCell(consensus, line, row)}</td>
-      <td>{formatProjectionList(profiles, ["last5", "last10", "h2h"])}</td>
+      <td>{formatProfileProjectionList(row, profiles, ["last5", "last10", "h2h"])}</td>
       <td>{formatHitRates(hit)}</td>
       <td>{edgeStack(profiles, consensus, line, row)}</td>
       <td><span className={`statusChip ${statusClass(row.recommendation_status || row.status)}`}>{String(row.recommendation_status || row.status || "-")}</span></td>
@@ -517,7 +544,7 @@ function ProfileMarketRow({ row, match }: { row: ApiObject; match: MatchDetailRe
       <td><strong>{lineText(row)}</strong><small>{oddsText(row)}</small></td>
       <td>{pickBadge(row.pick)}</td>
       <td>{resultBadge(marketResult(row, match))}</td>
-      <td>{formatProjectionList(profiles, ["last5", "last10", "h2h"])}</td>
+      <td>{formatProfileProjectionList(row, profiles, ["last5", "last10", "h2h"])}</td>
       <td>{formatHitRates(hit)}</td>
       <td>{profileEdgeStack(profiles, line, row)}</td>
       <td><span className={`statusChip ${statusClass(row.recommendation_status || row.status)}`}>{String(row.recommendation_status || row.status || "-")}</span></td>
@@ -989,10 +1016,6 @@ function StaticSignalsSection({ signals }: { signals: SignalResponse }) {
   );
 }
 
-function EndpointNotice({ label, error }: { label: string; error: string }) {
-  return <div className="stateBox danger endpointNotice">{label} temporarily unavailable: {error}</div>;
-}
-
 function Metric({ label, value }: { label: string; value: ReactNode }) {
   return <div className="metricCard"><span>{label}</span><strong>{value}</strong></div>;
 }
@@ -1079,6 +1102,33 @@ function enrichMainMarketRow(row: ApiObject, analytics: MatchAnalyticsResponse):
   return { ...row, profile_projections: profileSource, hit_rates: hitRates };
 }
 
+function withTotalComponents(rows: ApiObject[]): ApiObject[] {
+  const byMarket = new Map<string, { home?: ApiObject; away?: ApiObject }>();
+  const mainTeamTotals: { home?: ApiObject; away?: ApiObject } = {};
+  rows.forEach((row) => {
+    const market = String(row.market || "");
+    const side = String(row.side || "").toLowerCase();
+    if (market === "home_team_total") mainTeamTotals.home = row;
+    if (market === "away_team_total") mainTeamTotals.away = row;
+    if (!byMarket.has(market)) byMarket.set(market, {});
+    const bucket = byMarket.get(market)!;
+    if (side === "home") bucket.home = row;
+    if (side === "away") bucket.away = row;
+  });
+  return rows.map((row) => {
+    if (String(row.side || "").toLowerCase() !== "total") return row;
+    const pair = String(row.market || "") === "total" ? mainTeamTotals : byMarket.get(String(row.market || ""));
+    if (!pair?.home || !pair.away) return row;
+    return {
+      ...row,
+      profile_components: {
+        home: asObject(pair.home.profile_projections),
+        away: asObject(pair.away.profile_projections),
+      },
+    };
+  });
+}
+
 function mainProfileValues(market: string, side: string, analytics: MatchAnalyticsResponse): ApiObject {
   const profiles = asObject(analytics.team_profiles);
   const homeWindows = asObject(asObject(profiles.home).windows);
@@ -1122,6 +1172,10 @@ function mainHitRates(market: string, side: string, pick: unknown, line: number 
   const hasDirection = pickText.includes("OVER") || pickText.includes("UNDER") || pickText.includes("HOME_COVER") || pickText.includes("AWAY_COVER");
   if (line == null || !hasDirection) return {};
   const splitGames = side === "away" ? awayRecent : homeRecent;
+  const pairedTotals = (limit: number) => {
+    const count = Math.min(limit, homeRecent.length, awayRecent.length);
+    return Array.from({ length: count }, (_, index) => sumNullable(asNumber(homeRecent[index]?.points), asNumber(awayRecent[index]?.points)));
+  };
   const metric = (game: ApiObject) => {
     if (market === "total") return asNumber(game.total);
     if (market === "home_team_total" || market === "away_team_total") return asNumber(game.points);
@@ -1140,8 +1194,8 @@ function mainHitRates(market: string, side: string, pick: unknown, line: number 
     return null;
   };
   return {
-    last5: hitRate(splitGames.slice(0, 5).map(metric), line, pick, market),
-    last10: hitRate(splitGames.slice(0, 10).map(metric), line, pick, market),
+    last5: hitRate(market === "total" ? pairedTotals(5) : splitGames.slice(0, 5).map(metric), line, pick, market),
+    last10: hitRate(market === "total" ? pairedTotals(10) : splitGames.slice(0, 10).map(metric), line, pick, market),
     h2h: hitRate(h2hGames.map(h2hMetric), line, pick, market),
   };
 }
@@ -1410,6 +1464,28 @@ function formatProjectionList(source: ApiObject, keys: string[]): string {
     .map((key) => {
       const value = asNumber(source[key]);
       return value == null ? null : `${projectionLabel(key)} ${formatNum(value, 1)}`;
+    })
+    .filter(Boolean);
+  return parts.length ? parts.join(" · ") : "-";
+}
+
+function formatProfileProjectionList(row: ApiObject, source: ApiObject, keys: string[]): string {
+  const components = asObject(row.profile_components);
+  const home = asObject(components.home);
+  const away = asObject(components.away);
+  const isTotal = String(row.side || "").toLowerCase() === "total";
+  const parts = keys
+    .map((key) => {
+      const value = asNumber(source[key]);
+      if (value == null) return null;
+      if (isTotal && Object.keys(home).length && Object.keys(away).length) {
+        const homeValue = asNumber(home[key]);
+        const awayValue = asNumber(away[key]);
+        if (homeValue != null && awayValue != null) {
+          return `${projectionLabel(key)} H ${formatNum(homeValue, 1)} + A ${formatNum(awayValue, 1)} = ${formatNum(value, 1)}`;
+        }
+      }
+      return `${projectionLabel(key)} ${formatNum(value, 1)}`;
     })
     .filter(Boolean);
   return parts.length ? parts.join(" · ") : "-";

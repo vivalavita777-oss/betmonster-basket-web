@@ -49,25 +49,29 @@ export function LiveMatchProvider({
   initialStatus?: string | null;
   children: ReactNode;
 }) {
-  const [livePollMs, setLivePollMs] = useState(pollInterval(effectiveMatchStatus(initialStatus, initialLive.status)));
-  const liveState = useSWR<LiveResponse>(`/api/v1/public/basket/matches/${gameId}/live`, fetcher, {
+  const initialEffectiveStatus = effectiveMatchStatus(initialStatus, initialLive.status);
+  const [livePollMs, setLivePollMs] = useState(pollInterval(initialEffectiveStatus));
+  const liveEnabled = !isFinishedStatus(initialEffectiveStatus);
+  const liveState = useSWR<LiveResponse>(liveEnabled ? `/api/v1/public/basket/matches/${gameId}/live` : null, fetcher, {
     fallbackData: initialLive,
     refreshInterval: livePollMs,
     refreshWhenHidden: false,
     refreshWhenOffline: false,
     dedupingInterval: 0,
     revalidateOnFocus: true,
+    revalidateOnMount: false,
   });
   const live = liveState.data || initialLive;
   const status = effectiveMatchStatus(initialStatus, live.status);
   const interval = pollInterval(status);
-  const signalsState = useSWR<SignalResponse>(`/api/v1/public/basket/matches/${gameId}/signals`, fetcher, {
+  const signalsState = useSWR<SignalResponse>(isLiveStatus(status) ? `/api/v1/public/basket/matches/${gameId}/signals` : null, fetcher, {
     fallbackData: initialSignals,
     refreshInterval: interval,
     refreshWhenHidden: false,
     refreshWhenOffline: false,
     dedupingInterval: 0,
     revalidateOnFocus: true,
+    revalidateOnMount: initialSignals.available === false,
   });
 
   useEffect(() => {

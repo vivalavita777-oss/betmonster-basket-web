@@ -237,6 +237,25 @@ export type MatchAnalyticsResponse = {
   data_quality?: ApiObject | null;
 };
 
+export type MatchPageResponse = {
+  version: "match_page_v1" | string;
+  game_id: string;
+  status?: string | null;
+  included: string[];
+  match: MatchDetailResponse;
+  prematch?: PrematchResponse;
+  analytics?: MatchAnalyticsResponse;
+  frozen?: FrozenPrematchResponse;
+  recommendations?: import("./api").RecommendationsResponse;
+  signals?: SignalResponse;
+  postgame?: PostgameResponse;
+  cache?: {
+    status?: "hit" | "miss" | string;
+    control?: string;
+    ttl_seconds?: number;
+  };
+};
+
 export type QuarterProfile = {
   label: string;
   line: number | null;

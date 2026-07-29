@@ -35,10 +35,11 @@ describe("SignalsPanel", () => {
 
   it("shows unavailable error without valid empty state", async () => {
     apiGetMock.mockRejectedValue(new Error("signals down"));
-    const signals: SignalResponse = { game_id: "g1", available: true, count: 0, reason: "no_public_signals", items: [] };
+    const liveActive: LiveResponse = { game_id: "g1", available: true, status: "live" };
+    const signals: SignalResponse = { game_id: "g1", available: false, count: 0, reason: "signals_unavailable", items: [] };
 
     render(
-      <LiveMatchProvider gameId="g1" initialLive={live} initialSignals={signals} initialStatus="scheduled">
+      <LiveMatchProvider gameId="g1" initialLive={liveActive} initialSignals={signals} initialStatus="live">
         <LiveMatchCenter />
       </LiveMatchProvider>,
     );
