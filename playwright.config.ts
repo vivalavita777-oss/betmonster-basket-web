@@ -1,9 +1,11 @@
 import { defineConfig, devices } from "@playwright/test";
 
+const port = process.env.PLAYWRIGHT_PORT || "3000";
+
 export default defineConfig({
   testDir: "./tests/e2e",
   use: {
-    baseURL: "http://127.0.0.1:3000",
+    baseURL: `http://127.0.0.1:${port}`,
     serviceWorkers: "block",
     trace: "on-first-retry"
   },
@@ -12,8 +14,8 @@ export default defineConfig({
     { name: "mobile", use: { ...devices["Pixel 7"] } }
   ],
   webServer: {
-    command: "node node_modules/next/dist/bin/next dev -H 127.0.0.1 -p 3000",
-    url: "http://127.0.0.1:3000",
+    command: `node node_modules/next/dist/bin/next dev -H 127.0.0.1 -p ${port}`,
+    url: `http://127.0.0.1:${port}`,
     reuseExistingServer: true
   }
 });

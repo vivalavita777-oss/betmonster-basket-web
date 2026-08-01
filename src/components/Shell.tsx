@@ -2,7 +2,8 @@ import Link from "next/link";
 import { ReactNode } from "react";
 
 const nav = [
-  { href: "/", label: "Matches" },
+  { href: "/", label: "Match Center" },
+  { href: "/basket/prematch-bets", label: "Prematch Bets" },
   { href: "/live", label: "Live" },
   { href: "/signals", label: "Signals" },
   { href: "/performance", label: "Stats" },

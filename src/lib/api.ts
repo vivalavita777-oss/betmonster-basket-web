@@ -17,6 +17,38 @@ export type MatchItem = {
   calculation_source?: string | null;
   roster_state?: string | null;
   best_public_signal?: { market?: string | null; selection?: string | null; status?: string | null } | null;
+  prematch_bets_summary?: PrematchBetsSummary;
+  source_updates?: MatchSourceUpdates;
+  market_summary?: MatchMarketSummary;
+};
+
+export type PrematchBetPreview = { rule_code?: string; market?: string; final_selection?: string; line?: number | null; odds?: number | null; decision_status?: string; stage?: string; is_primary?: boolean };
+export type PrematchBetsSummary = { count: number; primary?: PrematchBetPreview | null; items_preview: PrematchBetPreview[]; remaining_count: number; has_play: boolean; has_watch: boolean; has_blocked: boolean };
+export type MatchSourceUpdates = { calculated_at_utc?: string | null; line_updated_at_utc?: string | null; roster_updated_at_utc?: string | null; line_stale_after_seconds?: number; roster_stale_after_seconds?: number };
+export type MatchMarketSummary = {
+  moneyline?: { home_odds?: number | null; away_odds?: number | null };
+  spread?: { home_line?: number | null; away_line?: number | null; home_odds?: number | null; away_odds?: number | null; m4_margin?: number | null };
+  total?: { line?: number | null; over_odds?: number | null; under_odds?: number | null; m2?: number | null; m4?: number | null };
+  it_home?: { line?: number | null; consensus?: number | null };
+  it_away?: { line?: number | null; consensus?: number | null };
+  extra?: { market?: string | null; line?: number | null; projection?: number | null };
+};
+
+export type PrematchBetItem = {
+  signal_id: string; parent_signal_id?: string | null; game_id: string; league: string; tipoff_at_utc: string;
+  home_team?: string | null; away_team?: string | null; ruleset_version: string; rule_code: string; stage: string;
+  decision_status: string; market: string; side?: string | null; selection?: string | null; raw_selection?: string | null; final_selection?: string | null;
+  line?: number | null; odds?: number | null; projection?: number | null; edge?: number | null; raw_edge?: number | null; stake_units: number;
+  is_primary: boolean; correlation_status: string; metrics_eligible: boolean; cohort: string; calculation_revision: string;
+  calculated_at_utc: string; line_updated_at_utc?: string | null; roster_updated_at_utc?: string | null; snapshot_created_at_utc: string;
+  evidence_json?: Record<string, unknown>; result_status?: string | null; home_score?: number | null; away_score?: number | null;
+  actual_market_value?: number | null; profit_units?: number | null; settlement_evidence_json?: Record<string, unknown>;
+};
+export type PrematchBetsResponse = {
+  filters: Record<string, unknown>;
+  summary: { signals_total: number; metrics_eligible: number; settled: number; wins: number; losses: number; pushes: number; win_rate?: number | null; profit_units?: number | null; roi?: number | null; missing_odds: number; pending: number };
+  items: PrematchBetItem[];
+  pagination: { page: number; page_size: number; total: number; pages: number };
 };
 
 export type MatchListResponse = { date: string; league?: string | null; count: number; items: MatchItem[] };

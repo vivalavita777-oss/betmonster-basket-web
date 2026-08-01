@@ -1303,3 +1303,109 @@ th {
     padding: 5px;
   }
 }
+
+/* Match Center prematch cards. Kept separate from Match Detail selectors. */
+.matchCard .cardTop { flex-wrap: wrap; }
+.matchCard { gap: 7px; padding: 10px; }
+.matchCard .cardTop time { margin-left: auto; color: var(--muted); font-size: 12px; }
+.matchCardStatus,
+.cardStage {
+  display: inline-flex;
+  align-items: center;
+  min-height: 22px;
+  padding: 3px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+}
+.matchCardStatus { background: #334155; color: #fff; }
+.matchCardStatus.scheduled { background: #f59e0b; color: #fff; font-weight: 700; }
+.matchCardStatus.live { background: #dc2626; }
+.matchCardStatus.finished,
+.matchCardStatus.final { background: #15803d; }
+.cardStage { border: 1px solid #315475; color: #bfdbfe; background: #10233d; }
+.cardTeams { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 10px; font-size: 14px; }
+.cardTeams b { color: #d9fbe6; font-variant-numeric: tabular-nums; }
+.cardMarketStrip { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px; }
+.cardMarketCell { min-width: 0; padding: 6px; border-left: 2px solid #315475; background: #091827; }
+.cardMarketCell span,
+.cardMarketCell small { display: block; overflow: hidden; color: var(--muted); font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+.cardMarketCell strong { display: block; overflow: hidden; margin: 3px 0; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.cardSignals { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; min-height: 22px; }
+.betChip { max-width: 100%; padding: 4px 7px; overflow: hidden; border: 1px solid #526277; border-radius: 999px; color: #d7e1ec; background: #243244; font-size: 10px; font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
+.betChip.play,
+.betChip.play_high { border-color: #22c55e; color: #bbf7d0; background: #123a25; }
+.betChip.watch_pending_conf { border-color: #f59e0b; color: #fde68a; background: #3c2b0e; }
+.betChip[class*="blocked"] { border-color: #7f4040; color: #fecaca; background: #341b20; }
+.moreSignals { color: var(--muted); font-size: 10px; }
+.freshness { display: flex; flex-wrap: wrap; gap: 6px 12px; padding-top: 7px; border-top: 1px solid var(--line); color: var(--muted); font-size: 10px; }
+.freshness .stale { color: #fbbf24; }
+.cardDate { display: none; }
+
+/* Prematch Bets workspace. */
+.prematchBetsPage { position: relative; }
+.betsKpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+.betKpi { padding: 11px; border-top: 2px solid #22c55e; background: #0d1b2e; }
+.betKpi span { color: var(--muted); font-size: 11px; }
+.betKpi strong { display: block; margin-top: 5px; font-size: 20px; }
+.metricsScope { color: #86efac; font-size: 11px; }
+.betsFilters { display: grid; grid-template-columns: repeat(6, minmax(130px, 1fr)); gap: 8px; padding: 12px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.filterField { display: grid; gap: 4px; min-width: 0; }
+.filterField span { color: var(--muted); font-size: 10px; font-weight: 700; text-transform: uppercase; }
+.filterField input,
+.filterField select,
+.filterActions button,
+.pagination button,
+.drawerHeader button { min-width: 0; height: 34px; padding: 6px 8px; border: 1px solid #315475; border-radius: 6px; background: #0a1728; color: var(--text); font: inherit; font-size: 12px; }
+.filterActions { display: flex; align-items: flex-end; gap: 6px; }
+.filterActions button:first-child { background: #15803d; border-color: #22c55e; font-weight: 800; }
+.filterActions .secondaryButton { color: #cbd5e1; }
+.betsDateGroup { display: grid; gap: 7px; }
+.betsDateGroup h2 { color: #93c5fd; font-size: 13px; }
+.betsTable { min-width: 1540px; }
+.betsTable th { font-size: 9px; }
+.betsTable td { max-width: 190px; padding: 8px; font-size: 11px; vertical-align: top; }
+.betsTable td strong,
+.betsTable td small { display: block; margin-top: 3px; }
+.betsTable td small { overflow: hidden; color: var(--muted); font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+.betRow { cursor: pointer; }
+.betRow:hover { background: #10243d; }
+.stageBadge,
+.decisionBadge,
+.resultBadge { display: inline-flex; margin: 0 4px 4px 0; padding: 3px 5px; border-radius: 4px; font-size: 9px; font-weight: 800; }
+.stageBadge.exp { background: #1d4ed8; }
+.stageBadge.conf { background: #7e22ce; }
+.decisionBadge.play,
+.decisionBadge.play_high,
+.resultBadge.win { background: #15803d; color: #fff; }
+.decisionBadge.watch_pending_conf { background: #b45309; }
+.decisionBadge[class*="blocked"],
+.resultBadge.loss { background: #991b1b; }
+.decisionBadge.not_matched_after_conf,
+.resultBadge.push { background: #475569; }
+.resultBadge.pending,
+.resultBadge.pending_result { background: #1d4ed8; }
+.pagination { display: flex; align-items: center; justify-content: center; gap: 12px; color: var(--muted); font-size: 12px; }
+.pagination button:disabled { opacity: .4; }
+.drawerBackdrop { position: fixed; inset: 0; z-index: 50; display: flex; justify-content: flex-end; background: rgba(1, 7, 14, .72); }
+.evidenceDrawer { width: min(520px, 94vw); height: 100%; padding: 18px; overflow-y: auto; border-left: 1px solid #315475; background: #081521; box-shadow: -18px 0 46px rgba(0,0,0,.35); }
+.drawerHeader { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
+.drawerHeader span { color: var(--muted); font-size: 11px; }
+.drawerHeader h2 { margin: 4px 0 0; font-size: 16px; }
+.evidenceDrawer dl { display: grid; grid-template-columns: 130px minmax(0,1fr); gap: 8px; padding: 12px 0; border-bottom: 1px solid var(--line); font-size: 11px; }
+.evidenceDrawer dt { color: var(--muted); }
+.evidenceDrawer dd { margin: 0; overflow-wrap: anywhere; }
+.evidenceDrawer h3 { margin: 16px 0 6px; font-size: 13px; }
+
+@media (max-width: 1180px) {
+  .betsKpis { grid-template-columns: repeat(3, 1fr); }
+  .betsFilters { grid-template-columns: repeat(3, minmax(140px, 1fr)); }
+}
+@media (max-width: 560px) {
+  .cardMarketStrip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .betsKpis { grid-template-columns: repeat(2, 1fr); }
+  .betsFilters { grid-template-columns: 1fr; }
+  .filterActions { align-items: stretch; }
+  .bottomNav { grid-template-columns: repeat(6, 1fr); overflow-x: auto; }
+  .bottomNav a { font-size: 10px; }
+}
