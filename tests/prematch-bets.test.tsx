@@ -18,4 +18,10 @@ describe("Prematch Bets",()=>{
     await waitFor(()=>expect(apiGet.mock.calls.some(([path])=>String(path).includes("market=2PM_HOME"))).toBe(true));fireEvent.click(screen.getByText("Reset filters"));
     await waitFor(()=>expect((screen.getByLabelText("market") as HTMLSelectElement).value).toBe(""));
   });
+  it("switches from canonical current decisions to immutable history",async()=>{
+    render(<PrematchBets/>);await screen.findByText("50.0%");
+    expect(screen.getByText("Current decisions").className).toContain("active");
+    fireEvent.click(screen.getByText("Revision history"));
+    await waitFor(()=>expect(apiGet.mock.calls.some(([path])=>String(path).includes("view=history"))).toBe(true));
+  });
 });

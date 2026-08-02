@@ -1403,6 +1403,9 @@ th {
 .betKpi span { color: var(--muted); font-size: 11px; }
 .betKpi strong { display: block; margin-top: 5px; font-size: 20px; }
 .metricsScope { color: #86efac; font-size: 11px; }
+.betsViewSwitch { display: inline-grid; grid-template-columns: repeat(2, minmax(150px, 1fr)); width: max-content; padding: 3px; border: 1px solid #315475; border-radius: 6px; background: #081521; }
+.betsViewSwitch button { min-height: 32px; padding: 6px 10px; border: 0; border-radius: 4px; background: transparent; color: var(--muted); font: inherit; font-size: 12px; font-weight: 800; }
+.betsViewSwitch button.active { background: #15803d; color: #fff; }
 .betsFilters { display: grid; grid-template-columns: repeat(6, minmax(130px, 1fr)); gap: 8px; padding: 12px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .filterField { display: grid; gap: 4px; min-width: 0; }
 .filterField span { color: var(--muted); font-size: 10px; font-weight: 700; text-transform: uppercase; }
@@ -1439,6 +1442,7 @@ th {
 .resultBadge.push { background: #475569; }
 .resultBadge.pending,
 .resultBadge.pending_result { background: #1d4ed8; }
+.resultBadge.na { background: #334155; color: #cbd5e1; }
 .pagination { display: flex; align-items: center; justify-content: center; gap: 12px; color: var(--muted); font-size: 12px; }
 .pagination button:disabled { opacity: .4; }
 .drawerBackdrop { position: fixed; inset: 0; z-index: 50; display: flex; justify-content: flex-end; background: rgba(1, 7, 14, .72); }
@@ -1459,6 +1463,7 @@ th {
   .cardMarketStrip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .betsKpis { grid-template-columns: repeat(2, 1fr); }
   .betsFilters { grid-template-columns: 1fr; }
+  .betsViewSwitch { width: 100%; grid-template-columns: 1fr 1fr; }
   .filterActions { align-items: stretch; }
   .bottomNav { grid-template-columns: repeat(6, 1fr); overflow-x: auto; }
   .bottomNav a { font-size: 10px; }

@@ -44,6 +44,8 @@ export type PrematchBetItem = {
   calculated_at_utc: string; line_updated_at_utc?: string | null; roster_updated_at_utc?: string | null; snapshot_created_at_utc: string;
   evidence_json?: Record<string, unknown>; result_status?: string | null; home_score?: number | null; away_score?: number | null;
   actual_market_value?: number | null; profit_units?: number | null; settlement_evidence_json?: Record<string, unknown>;
+  game_status?: string | null; official_stake_units?: number | null; revision_count?: number; confirmation_status?: string | null;
+  stage_history?: Array<{ signal_id?: string; stage: string; decision_status: string; final_selection?: string | null; line?: number | null; projection?: number | null; edge?: number | null; calculated_at_utc?: string | null }>;
 };
 export type PrematchBetsResponse = {
   filters: Record<string, unknown>;
