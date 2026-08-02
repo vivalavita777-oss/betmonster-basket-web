@@ -732,6 +732,39 @@ main {
   grid-template-columns: repeat(3, 1fr);
 }
 
+.liveDataBlock {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.liveDataBlock .sectionHeading {
+  margin-bottom: 10px;
+}
+
+.liveShotTable,
+.liveTeamStats {
+  min-width: 840px;
+}
+
+.liveShotTable td small,
+.liveTeamStats td small {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+}
+
+.signalMarker {
+  width: max-content;
+  color: #d8b4fe !important;
+  font-size: 9px;
+  font-weight: 900;
+}
+
+.livePaceMetrics {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
 .modelCard small,
 .marketMini small,
 .shotCard small,
@@ -1221,6 +1254,10 @@ th {
   .matchRail {
     position: static;
   }
+
+  .livePaceMetrics {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 
 @media (max-width: 720px) {
@@ -1282,6 +1319,23 @@ th {
 
   table {
     min-width: 0;
+  }
+
+  .liveShotTable,
+  .liveTeamStats {
+    min-width: 760px;
+  }
+
+  .liveShotTable thead,
+  .liveTeamStats thead {
+    display: table-header-group;
+  }
+
+  .liveShotTable tr,
+  .liveShotTable td,
+  .liveTeamStats tr,
+  .liveTeamStats td {
+    display: table-cell;
   }
 
   thead {

@@ -8,6 +8,7 @@ import {
   heuristicBadges,
   isSettlementComplete,
   normalizeLiveMarkets,
+  normalizeLiveShots,
   normalizeLiveThreePm,
   normalizePrematchMarkets,
 } from "@/lib/matchUtils";
@@ -63,6 +64,12 @@ describe("Phase C match utilities", () => {
     expect(rows.find((row) => row.key === "live_it_home")).toMatchObject({ line: 43.5, projection: 47 });
   });
 
+  it("keeps a live projection visible but marks a closed line unavailable", () => {
+    const rows = normalizeLiveMarkets({ live_projection: { total: 170 } });
+
+    expect(rows.find((row) => row.key === "live_total")).toMatchObject({ line: null, projection: 170, status: "line_unavailable" });
+  });
+
   it("keeps finished status effective when live returns not_live", () => {
     expect(effectiveMatchStatus("finished", "not_live")).toBe("finished");
     expect(effectiveMatchStatus("scheduled", "live")).toBe("live");
@@ -98,6 +105,20 @@ describe("Phase C match utilities", () => {
     });
 
     expect(rows.find((row) => row.key === "total")?.item.source_age_sec).toBe(7);
+  });
+
+  it("normalizes 2PM and 3PM projections without inventing missing sides", () => {
+    const rows = normalizeLiveShots({
+      live_shot_markets: {
+        two_pm: { home: { current: 20, attempts: 26, line: 31.5, projection_v2: 32.2, projection_m4: 25.8 } },
+        three_pm: { total: { current: 15, line: 24.5, projection_v2: 25.7, projection_m4: 18 } },
+      },
+    });
+
+    expect(rows).toHaveLength(6);
+    expect(rows.find((row) => row.key === "2PM-home")?.item).toMatchObject({ current: 20, attempts: 26, projection_v2: 32.2 });
+    expect(rows.find((row) => row.key === "3PM-total")?.item).toMatchObject({ current: 15, projection_m4: 18 });
+    expect(rows.find((row) => row.key === "2PM-away")?.item.available).toBe(false);
   });
 
   it("matches result comparison rows with stable market/pick/line identifiers", () => {

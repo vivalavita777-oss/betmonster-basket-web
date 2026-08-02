@@ -1,4 +1,4 @@
-import type { RecommendationItem } from "./api";
+import type { PrematchBetItem, RecommendationItem } from "./api";
 
 export type ApiObject = Record<string, unknown>;
 
@@ -67,6 +67,11 @@ export type MarketBlock = {
   away_odds?: number | null;
   available?: boolean | null;
   unavailable_reason?: string | null;
+  prematch_line?: number | null;
+  line_move?: number | null;
+  hist_over_pct?: number | null;
+  hist_over_pct_home?: number | null;
+  hist_over_pct_away?: number | null;
 };
 
 export type NormalizedMarket = {
@@ -79,6 +84,11 @@ export type NormalizedMarket = {
   edge: number | null;
   pick: string | null;
   status: string;
+  prematchLine?: number | null;
+  lineMove?: number | null;
+  histOverPct?: number | null;
+  histOverPctHome?: number | null;
+  histOverPctAway?: number | null;
 };
 
 export type MarketKind = "total" | "team_total" | "spread";
@@ -107,15 +117,22 @@ export type PlayerProfile = {
   last_game_date?: string | null;
 };
 
-export type LiveThreePmMarket = {
+export type LiveShotMarket = {
   available?: boolean;
   reason?: string | null;
   current?: number | null;
+  attempts?: number | null;
+  current_pct?: number | null;
   line?: number | null;
   projection_final?: number | null;
   final_projection?: number | null;
   remaining_projection?: number | null;
   edge?: number | null;
+  projection_v2?: number | null;
+  projection_m4?: number | null;
+  edge_v2?: number | null;
+  edge_m4?: number | null;
+  hist_over_pct?: number | null;
   pick?: string | null;
   odds_over?: number | null;
   odds_under?: number | null;
@@ -124,6 +141,8 @@ export type LiveThreePmMarket = {
   source_age_sec?: number | null;
   signal_status?: string | null;
 };
+
+export type LiveThreePmMarket = LiveShotMarket;
 
 export type LiveResponse = {
   game_id?: string;
@@ -135,6 +154,13 @@ export type LiveResponse = {
   live_market?: ApiObject | null;
   live_projection?: ApiObject | null;
   live_shot_markets?: {
+    two_pm?: {
+      available?: boolean;
+      reason?: string | null;
+      home?: LiveShotMarket;
+      away?: LiveShotMarket;
+      total?: LiveShotMarket;
+    } | null;
     three_pm?: {
       available?: boolean;
       reason?: string | null;
@@ -142,6 +168,22 @@ export type LiveResponse = {
       away?: LiveThreePmMarket;
       total?: LiveThreePmMarket;
     } | null;
+  } | null;
+  team_statistics?: {
+    home?: ApiObject | null;
+    away?: ApiObject | null;
+  } | null;
+  live_pace?: {
+    source?: string | null;
+    elapsed_seconds?: number | null;
+    pbp_pace?: number | null;
+    m4_pace?: number | null;
+    delta?: number | null;
+    avg_possession_seconds?: number | null;
+    home_avg_possession_seconds?: number | null;
+    away_avg_possession_seconds?: number | null;
+    tempo?: string | null;
+    confidence?: string | null;
   } | null;
   data_quality?: ApiObject | null;
   updated_at?: string | null;
@@ -263,6 +305,7 @@ export type MatchPageResponse = {
   recommendations?: import("./api").RecommendationsResponse;
   signals?: SignalResponse;
   postgame?: PostgameResponse;
+  prematch_bets?: { game_id: string; count: number; items: PrematchBetItem[] };
   cache?: {
     status?: "hit" | "miss" | string;
     control?: string;

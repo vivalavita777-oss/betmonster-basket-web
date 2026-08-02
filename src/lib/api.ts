@@ -40,6 +40,7 @@ export type PrematchBetItem = {
   decision_status: string; market: string; side?: string | null; selection?: string | null; raw_selection?: string | null; final_selection?: string | null;
   line?: number | null; odds?: number | null; projection?: number | null; edge?: number | null; raw_edge?: number | null; stake_units: number;
   is_primary: boolean; correlation_status: string; metrics_eligible: boolean; cohort: string; calculation_revision: string;
+  is_performance_signal?: boolean; signal_lifecycle_status?: string | null;
   calculated_at_utc: string; line_updated_at_utc?: string | null; roster_updated_at_utc?: string | null; snapshot_created_at_utc: string;
   evidence_json?: Record<string, unknown>; result_status?: string | null; home_score?: number | null; away_score?: number | null;
   actual_market_value?: number | null; profit_units?: number | null; settlement_evidence_json?: Record<string, unknown>;
@@ -124,6 +125,32 @@ export async function serverApiGet<T>(path: string): Promise<T> {
 
 export function frozenRecommendations(frozen: FrozenPrematchResponse): RecommendationItem[] {
   return frozen.items ?? frozen.site_recommendations?.top_candidates ?? [];
+}
+
+export function prematchBetRecommendations(items: PrematchBetItem[]): RecommendationItem[] {
+  return items
+    .filter((item) => item.is_performance_signal && ["PLAY", "PLAY_HIGH"].includes(item.decision_status))
+    .map((item) => ({
+      recommendation_key: `frozen-rule:${item.signal_id}`,
+      game_id: item.game_id,
+      league: item.league,
+      home_team: item.home_team,
+      away_team: item.away_team,
+      market: item.market,
+      pick: item.final_selection || item.selection,
+      line: item.line,
+      odds: item.odds,
+      model_projection: item.projection,
+      edge: item.edge,
+      status: item.decision_status,
+      confidence: item.decision_status === "PLAY_HIGH" ? "high" : "standard",
+      calculation_source: item.stage,
+      calculation_revision: item.calculation_revision,
+      cohort: item.cohort,
+      actual_value: item.actual_market_value,
+      result_status: item.result_status,
+      profit_1u: item.profit_units,
+    }));
 }
 
 export function frozenBadgeLabel(frozen: FrozenPrematchResponse, matchStatus?: string | null): string {

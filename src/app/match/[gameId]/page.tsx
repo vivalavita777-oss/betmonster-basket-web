@@ -12,6 +12,8 @@ import {
   formatPct,
   frozenBadgeLabel,
   frozenRecommendations,
+  prematchBetRecommendations,
+  type PrematchBetItem,
   type RecommendationsResponse,
   serverApiGet,
 } from "@/lib/api";
@@ -43,6 +45,7 @@ const emptyPostgame: PostgameResponse = { available: false };
 const emptyRecommendations: RecommendationsResponse = { count: 0, limit: 0, offset: 0, cohorts: [], items: [] };
 const emptyFrozen: FrozenPrematchResponse = { available: false, source: "fallback_ledger", partial: true, items: [] };
 const emptyAnalytics: MatchAnalyticsResponse = { version: "match_analytics_v2", markets: {}, team_profiles: {}, player_profiles: [], player_props: [], period_profiles: {}, lineups: {}, data_quality: { overall: "partial", missing_blocks: ["analytics"] } };
+const emptyPrematchBets = (gameId: string): { game_id: string; count: number; items: PrematchBetItem[] } => ({ game_id: gameId, count: 0, items: [] });
 
 export default async function MatchPage({
   params,
@@ -72,9 +75,10 @@ export default async function MatchPage({
   const recs = pageData.recommendations || emptyRecommendations;
   const frozen = pageData.frozen || emptyFrozen;
   const analytics = pageData.analytics || emptyAnalytics;
+  const prematchBets = pageData.prematch_bets || emptyPrematchBets(gameId);
   const initialSignals = pageData.signals || { game_id: gameId, available: true, count: 0, reason: "no_public_signals", items: [] } as SignalResponse;
   const liveSeed = initialLive(match);
-  const frozenItems = frozenRecommendations(frozen);
+  const frozenItems = [...frozenRecommendations(frozen), ...prematchBetRecommendations(prematchBets.items)];
   const displayAnalytics = selectDisplayAnalytics(match, analytics, frozen);
   const afterTipoff = isAfterTipoffStatus(match.status);
   const liveVisible = isLiveStatus(match.status);
@@ -99,6 +103,7 @@ export default async function MatchPage({
     frozen_prematch: frozen,
     analytics: displayAnalytics,
     signals_latest: initialSignals,
+    frozen_rule_decisions: prematchBets,
     live_latest: liveSeed,
     projection_matrix: displayAnalytics.projection_matrix,
     hit_rates: displayAnalytics.hit_rates,
@@ -169,6 +174,7 @@ export default async function MatchPage({
               </div> : null}
               {activeTab === "recommendations" ? <div className="matchTabPanel active">
                 <TopRecommendationsSection analytics={displayAnalytics} recs={recs} />
+                <FrozenRuleDecisionsSection bets={prematchBets.items} />
                 <section className="panel" id="recommendations">
                   <div className="panelHeader">
                     <h2>Published Recommendations</h2>
@@ -217,9 +223,9 @@ function sectionsForTab(tab: MatchTab): string {
     form: "analytics",
     players: "analytics,prematch",
     signals: "signals",
-    recommendations: "analytics,recommendations",
-    result: "frozen,recommendations,postgame,signals",
-    meta: "prematch,analytics,frozen,signals,postgame",
+    recommendations: "analytics,recommendations,prematch_bets",
+    result: "frozen,recommendations,postgame,signals,prematch_bets",
+    meta: "prematch,analytics,frozen,signals,postgame,prematch_bets",
     live: "signals",
   };
   return sections[tab];
@@ -298,6 +304,10 @@ function selectDisplayAnalytics(match: MatchDetailResponse, current: MatchAnalyt
   const frozenAnalytics = asObject(frozen.analytics_v2 || frozen.analytics) as MatchAnalyticsResponse;
   const afterTipoff = isAfterTipoffStatus(match.status);
   if (afterTipoff) {
+    const guard = asObject(asObject(current.data_quality).sources).frozen_leakage_guard;
+    if (current.snapshot_state === "frozen_prematch" && asObject(guard).status === "ok") {
+      return current;
+    }
     if (Object.keys(frozenAnalytics).length) {
       return { ...frozenAnalytics, data_quality: frozenAnalytics.data_quality || frozen.data_quality };
     }
@@ -393,16 +403,16 @@ function ModelBoard({ models }: { models: FrozenPrematchResponse["models"] }) {
 function TopRecommendationsSection({ analytics, recs }: { analytics: MatchAnalyticsResponse; recs: RecommendationsResponse }) {
   const derived = (analytics.recommendation_candidates || []).map(asObject);
   const published = (recs.items || []).slice(0, 3);
-  const top = derived.filter((row) => ["MODEL_PLAY_UNVALIDATED", "LEAN", "PROFILE_LEAN", "WATCH"].includes(String(row.status))).slice(0, 5);
+  const candidates = derived.slice(0, 8);
   return (
     <section className="panel" id="top-recommendations">
       <div className="panelHeader">
         <h2>PREMATCH CANDIDATES</h2>
-        <StatusPill label={`${published.length} PUBLIC BETS · ${top.length} MODEL CANDIDATES`} tone={top.length ? "green" : "neutral"} />
+        <StatusPill label={`${published.length} PUBLIC BETS · ${candidates.length} MODEL CANDIDATES`} tone={candidates.length ? "green" : "neutral"} />
       </div>
-      {top.length ? (
+      {candidates.length ? (
         <div className="recommendationGrid">
-          {top.map((row, index) => <RecommendationCandidateCard row={row} key={`${String(row.market)}-${String(row.side)}-${index}`} />)}
+          {candidates.map((row, index) => <RecommendationCandidateCard row={row} key={`${String(row.market)}-${String(row.side)}-${index}`} />)}
         </div>
       ) : (
         <div className="emptyCard">No safe prematch recommendation candidates. Check matrix conflicts and data quality below.</div>
@@ -410,6 +420,15 @@ function TopRecommendationsSection({ analytics, recs }: { analytics: MatchAnalyt
       {published.length ? <RecommendationTable items={published} /> : null}
     </section>
   );
+}
+
+function FrozenRuleDecisionsSection({ bets }: { bets: PrematchBetItem[] }) {
+  return <section className="panel" id="frozen-rule-decisions">
+    <div className="panelHeader"><h2>Frozen Rule Decisions</h2><StatusPill label={`${bets.length} LEDGER ROWS`} tone={bets.some((item) => ["PLAY", "PLAY_HIGH"].includes(item.decision_status)) ? "green" : "neutral"} /></div>
+    {!bets.length ? <div className="emptyCard">No frozen rule decisions for this match.</div> : <div className="tableScroller"><table className="comparisonTable compactTable"><thead><tr><th>Rule</th><th>Market</th><th>Stage</th><th>Decision</th><th>Selection</th><th>Line / Odds</th><th>Projection / Edge</th><th>Stake</th><th>Result</th></tr></thead><tbody>
+      {bets.map((item) => <tr key={item.signal_id}><td><strong>{item.rule_code}</strong><small>{item.ruleset_version}</small></td><td>{item.market}</td><td>{item.stage}</td><td><StatusPill label={item.decision_status} tone={["PLAY", "PLAY_HIGH"].includes(item.decision_status) ? "green" : item.decision_status.startsWith("BLOCKED") ? "red" : "neutral"} /></td><td>{item.final_selection || item.selection || "-"}</td><td>{formatNum(item.line, 1)}<small>{formatNum(item.odds, 2)}</small></td><td>{formatNum(item.projection, 1)}<small>{formatNum(item.edge, 1)}</small></td><td>{formatNum(item.stake_units, 1)}u</td><td>{item.result_status || (item.decision_status.startsWith("PLAY") ? "PENDING" : "N/A")}</td></tr>)}
+    </tbody></table></div>}
+  </section>;
 }
 
 function RecommendationCandidateCard({ row }: { row: ApiObject }) {

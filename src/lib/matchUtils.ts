@@ -93,13 +93,22 @@ export function normalizeLiveMarkets(live: LiveResponse): NormalizedMarket[] {
     ? (asNumber(projection.home_total) || 0) - (asNumber(projection.away_total) || 0)
     : null;
 
-  return [
+  const rows = [
     buildMarket("live_total", "Live total", asNumber(total.line), asNumber(total.over_odds ?? total.odds_over), asNumber(total.under_odds ?? total.odds_under), asNumber(projection.total), "OVER", "UNDER", total.available, total.unavailable_reason),
     buildSpreadMarket("live_spread_home", "Live spread home", spreadLine, asNumber(spread.home_odds), asNumber(spread.away_odds), liveMargin, "home", spread.available, spread.unavailable_reason),
     buildSpreadMarket("live_spread_away", "Live spread away", asNumber(spread.away) ?? (spreadLine == null ? null : -spreadLine), asNumber(spread.away_odds), asNumber(spread.home_odds), liveMargin, "away", spread.available, spread.unavailable_reason),
     buildMarket("live_it_home", "Live home total", asNumber(homeTotal.line), asNumber(homeTotal.over_odds), asNumber(homeTotal.under_odds), asNumber(projection.home_total), "OVER", "UNDER", homeTotal.available, homeTotal.unavailable_reason),
     buildMarket("live_it_away", "Live away total", asNumber(awayTotal.line), asNumber(awayTotal.over_odds), asNumber(awayTotal.under_odds), asNumber(projection.away_total), "OVER", "UNDER", awayTotal.available, awayTotal.unavailable_reason),
   ];
+  const contexts = [total, spread, spread, homeTotal, awayTotal];
+  return rows.map((row, index) => ({
+    ...row,
+    prematchLine: asNumber(contexts[index].prematch_line),
+    lineMove: asNumber(contexts[index].line_move),
+    histOverPct: asNumber(contexts[index].hist_over_pct),
+    histOverPctHome: asNumber(contexts[index].hist_over_pct_home),
+    histOverPctAway: asNumber(contexts[index].hist_over_pct_away),
+  }));
 }
 
 function buildMarket(
@@ -116,6 +125,7 @@ function buildMarket(
 ): NormalizedMarket {
   const edge = calculateTotalEdge(projection, line);
   const missing = line == null && projection == null && overOdds == null && underOdds == null;
+  const lineUnavailable = line == null && !missing;
   return {
     key,
     label,
@@ -125,7 +135,7 @@ function buildMarket(
     projection,
     edge: missing ? null : edge,
     pick: missing ? null : pickFromEdge(edge, overPick || "OVER", underPick || "UNDER"),
-    status: missing ? "missing_data" : available === false ? unavailableReason || "unavailable" : "available",
+    status: missing ? "missing_data" : lineUnavailable ? "line_unavailable" : available === false ? unavailableReason || "unavailable" : "available",
   };
 }
 
@@ -142,6 +152,7 @@ function buildSpreadMarket(
 ): NormalizedMarket {
   const edge = calculateSpreadEdge(projectedMargin, line, side);
   const missing = line == null && projectedMargin == null && overOdds == null && underOdds == null;
+  const lineUnavailable = line == null && !missing;
   return {
     key,
     label,
@@ -151,7 +162,7 @@ function buildSpreadMarket(
     projection: projectedMargin,
     edge: missing ? null : edge,
     pick: missing ? null : pickFromEdge(edge, side === "home" ? "HOME_COVER" : "AWAY_COVER", side === "home" ? "AWAY_COVER" : "HOME_COVER"),
-    status: missing ? "missing_data" : available === false ? unavailableReason || "unavailable" : "available",
+    status: missing ? "missing_data" : lineUnavailable ? "line_unavailable" : available === false ? unavailableReason || "unavailable" : "available",
   };
 }
 
@@ -162,6 +173,20 @@ export function normalizeLiveThreePm(live: LiveResponse): Array<{ key: "home" | 
     { key: "away", label: "Away 3PM", item: three.away || { available: false, reason: three.reason || "away_3pm_unavailable" } },
     { key: "total", label: "Total 3PM", item: three.total || { available: false, reason: three.reason || "total_3pm_unavailable" } },
   ];
+}
+
+export function normalizeLiveShots(live: LiveResponse): Array<{ key: string; kind: "2PM" | "3PM"; side: "home" | "away" | "total"; label: string; item: LiveThreePmMarket }> {
+  const groups = [
+    { kind: "2PM" as const, source: live.live_shot_markets?.two_pm || {} },
+    { kind: "3PM" as const, source: live.live_shot_markets?.three_pm || {} },
+  ];
+  return groups.flatMap(({ kind, source }) => (["home", "away", "total"] as const).map((side) => ({
+    key: `${kind}-${side}`,
+    kind,
+    side,
+    label: `${side === "home" ? "Home" : side === "away" ? "Away" : "Total"} ${kind}`,
+    item: source[side] || { available: false, reason: source.reason || `${kind.toLowerCase()}_${side}_unavailable` },
+  })));
 }
 
 export function getQuarterProfiles(frozen: FrozenPrematchResponse, prematch: PrematchResponse): QuarterProfile[] {

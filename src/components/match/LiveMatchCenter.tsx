@@ -13,7 +13,7 @@ import {
   isFinishedStatus,
   isLiveStatus,
   normalizeLiveMarkets,
-  normalizeLiveThreePm,
+  normalizeLiveShots,
   signalKey,
 } from "@/lib/matchUtils";
 import type { LiveResponse, MatchDetailResponse, PostgameResponse, SignalResponse } from "@/lib/matchTypes";
@@ -51,15 +51,14 @@ export function LiveMatchProvider({
 }) {
   const initialEffectiveStatus = effectiveMatchStatus(initialStatus, initialLive.status);
   const [livePollMs, setLivePollMs] = useState(pollInterval(initialEffectiveStatus));
-  const liveEnabled = !isFinishedStatus(initialEffectiveStatus);
-  const liveState = useSWR<LiveResponse>(liveEnabled ? `/api/v1/public/basket/matches/${gameId}/live` : null, fetcher, {
+  const liveState = useSWR<LiveResponse>(`/api/v1/public/basket/matches/${gameId}/live`, fetcher, {
     fallbackData: initialLive,
     refreshInterval: livePollMs,
     refreshWhenHidden: false,
     refreshWhenOffline: false,
     dedupingInterval: 0,
     revalidateOnFocus: true,
-    revalidateOnMount: false,
+    revalidateOnMount: initialLive.available !== true,
   });
   const live = liveState.data || initialLive;
   const status = effectiveMatchStatus(initialStatus, live.status);
@@ -133,13 +132,16 @@ export function LiveMatchCenter() {
             <span>{live.clock?.period || live.status || initialStatus || "-"}</span>
             <strong>{live.score?.home ?? "-"} : {live.score?.away ?? "-"}</strong>
             <small>{live.clock?.timer ? `Played ${live.clock.timer}` : "Clock unavailable"}</small>
+            {live.quarter_scores?.length ? <small>{live.quarter_scores.map((row) => `${row.period} ${row.home}-${row.away}`).join(" · ")}</small> : null}
           </div>
           <Metric label="Projected total" value={formatNum(asNumber(live.live_projection?.total), 1)} />
           <Metric label="Home live total" value={formatNum(asNumber(live.live_projection?.home_total), 1)} />
           <Metric label="Away live total" value={formatNum(asNumber(live.live_projection?.away_total), 1)} />
         </div>
         <LiveMarketCards live={live} />
-        <LiveThreePmCards live={live} signals={signals} sourceAgeSeconds={sourceAgeSeconds} />
+        <LiveShotMarkets live={live} signals={signals} sourceAgeSeconds={sourceAgeSeconds} />
+        <LivePacePanel live={live} />
+        <LiveTeamStatistics live={live} />
       </section>
 
       <SignalsPanel />
@@ -173,8 +175,10 @@ export function LiveHeroScore({ match }: { match: MatchDetailResponse }) {
   const { live, status } = useLiveMatchState();
   const initialScore = match.score || { home: match.home_score, away: match.away_score };
   const liveActive = Boolean(live.available && isLiveStatus(status) && live.score);
-  const score = liveActive ? live.score : initialScore;
-  const periods = liveActive && live.quarter_scores?.length ? live.quarter_scores : match.quarter_scores;
+  const liveFinal = Boolean(live.available && isFinishedStatus(status) && live.score);
+  const useLiveSnapshot = liveActive || liveFinal;
+  const score = useLiveSnapshot ? live.score : initialScore;
+  const periods = useLiveSnapshot && live.quarter_scores?.length ? live.quarter_scores : match.quarter_scores;
   const periodText = (periods || [])
     .map((row) => `${row.home ?? "-"}-${row.away ?? "-"}`)
     .join(" · ");
@@ -328,6 +332,8 @@ function LiveMarketCards({ live }: { live: LiveResponse }) {
           <span>{market.label}</span>
           <strong>{formatNum(market.line, 1)}</strong>
           <small>proj {formatNum(market.projection, 1)} · edge {formatNum(market.edge, 1)}</small>
+          {market.prematchLine != null || market.lineMove != null ? <small>PM {formatNum(market.prematchLine, 1)} · move {signed(market.lineMove)}</small> : null}
+          {market.histOverPct != null ? <small>Hist over {formatPercent(market.histOverPct)}{market.histOverPctHome != null && market.histOverPctAway != null ? ` · H${formatPercent(market.histOverPctHome)} / A${formatPercent(market.histOverPctAway)}` : ""}</small> : null}
           <small>O {formatNum(market.overOdds, 2)} / U {formatNum(market.underOdds, 2)} · {market.pick || "-"}</small>
           <StatusPill label={market.status} tone={market.status === "available" ? "green" : "neutral"} />
         </div>
@@ -336,43 +342,83 @@ function LiveMarketCards({ live }: { live: LiveResponse }) {
   );
 }
 
-function LiveThreePmCards({ live, signals, sourceAgeSeconds }: { live: LiveResponse; signals: SignalResponse; sourceAgeSeconds: number | null }) {
-  const rows = normalizeLiveThreePm(live);
+function LiveShotMarkets({ live, signals, sourceAgeSeconds }: { live: LiveResponse; signals: SignalResponse; sourceAgeSeconds: number | null }) {
+  const rows = normalizeLiveShots(live);
   return (
-    <div className="shotGrid liveThreePmGrid">
-      {rows.map(({ key, label, item }) => {
-        const signalStatus = item.signal_status || signalFor3pm(signals, key);
-        return (
-          <div className="shotCard" key={key}>
-            <div className="panelHeader">
-              <span>{label}</span>
-              <StatusPill label={signalStatus ? `${label.toUpperCase()} SIGNAL` : `${label.toUpperCase()} MARKET`} tone={signalStatus ? "purple" : "neutral"} />
-            </div>
-            {item.available === false ? (
-              <small>{item.reason || "Unavailable"}</small>
-            ) : (
-              <>
-                <strong>{formatNum(item.current, 1)} / {formatNum(item.line, 1)}</strong>
-                <small>Final {formatNum(asNumber(item.projection_final ?? item.final_projection), 1)} · remaining {formatNum(item.remaining_projection, 1)}</small>
-                <small>Edge {formatNum(item.edge, 1)} · pick {item.pick || "-"}</small>
-                <small>O {formatNum(item.odds_over, 2)} / U {formatNum(item.odds_under, 2)}</small>
-              </>
-            )}
-            <small>Updated {item.updated_at || live.updated_at || "-"} · age {item.source_age_sec ?? item.source_age_seconds ?? sourceAgeSeconds ?? "-"}s</small>
-          </div>
-        );
-      })}
-    </div>
+    <section className="liveDataBlock">
+      <div className="sectionHeading">
+        <div><p className="eyebrow">LIVE SHOT REGRESSION</p><h3>2PM & 3PM</h3></div>
+        <StatusPill label={`${rows.filter((row) => row.item.available !== false).length} MARKETS`} tone="green" />
+      </div>
+      <div className="tableScroller">
+        <table className="comparisonTable compactTable liveShotTable">
+          <thead><tr><th>Market</th><th>Line / Odds</th><th>Made</th><th>Hist</th><th>V2 / Edge</th><th>M4 / Edge</th><th>Pick</th></tr></thead>
+          <tbody>
+            {rows.map(({ key, kind, side, label, item }) => {
+              const signalStatus = item.signal_status || signalForShot(signals, kind, side);
+              return <tr key={key}>
+                <td><strong>{label}</strong>{signalStatus ? <small className="signalMarker">SIGNAL</small> : null}</td>
+                <td><strong>{formatNum(item.line, 1)}</strong><small>O {formatNum(item.odds_over, 2)} / U {formatNum(item.odds_under, 2)}</small></td>
+                <td><strong>{formatNum(item.current, 0)}</strong><small>{item.attempts == null ? "attempts -" : `${formatNum(item.attempts, 0)} att · ${formatPercent(item.current_pct)}`}</small></td>
+                <td>{formatPercent(item.hist_over_pct)}</td>
+                <td><strong>{formatNum(asNumber(item.projection_v2 ?? item.projection_final ?? item.final_projection), 1)}</strong><small>{signed(item.edge_v2 ?? item.edge)}</small></td>
+                <td><strong>{formatNum(item.projection_m4, 1)}</strong><small>{signed(item.edge_m4)}</small></td>
+                <td><StatusPill label={item.pick || (item.available === false ? "MISSING" : "-")} tone={signalStatus ? "purple" : item.pick === "OVER" ? "green" : "neutral"} /><small>age {item.source_age_sec ?? item.source_age_seconds ?? sourceAgeSeconds ?? "-"}s</small></td>
+              </tr>;
+            })}
+          </tbody>
+        </table>
+      </div>
+    </section>
   );
 }
 
-function signalFor3pm(signals: SignalResponse, key: "home" | "away" | "total"): boolean {
-  const side = key.toUpperCase();
+function signalForShot(signals: SignalResponse, kind: "2PM" | "3PM", sideKey: "home" | "away" | "total"): boolean {
+  const side = sideKey.toUpperCase();
   return signals.items.some((signal) => {
     const market = `${signal.market || ""} ${signal.selection || ""}`.toUpperCase();
-    return market.includes("3PM") && (key === "total" ? market.includes("TOTAL") : market.includes(side));
+    return market.includes(kind) && (sideKey === "total" ? market.includes("TOTAL") : market.includes(side));
   });
 }
+
+function LivePacePanel({ live }: { live: LiveResponse }) {
+  const pace = live.live_pace;
+  if (!pace) return null;
+  return <section className="liveDataBlock">
+    <div className="sectionHeading"><div><p className="eyebrow">POSSESSION TELEMETRY</p><h3>PBP Pace</h3></div><StatusPill label={`${pace.tempo || "UNKNOWN"}${pace.confidence ? ` · ${pace.confidence}` : ""}`} tone="neutral" /></div>
+    <div className="miniMetrics livePaceMetrics">
+      <Metric label="PBP pace" value={formatNum(pace.pbp_pace, 1)} />
+      <Metric label="M4 pace" value={formatNum(pace.m4_pace, 1)} />
+      <Metric label="Delta" value={signed(pace.delta)} />
+      <Metric label="Avg possession" value={`${formatNum(pace.avg_possession_seconds, 1)}s`} />
+      <Metric label="Home possession" value={`${formatNum(pace.home_avg_possession_seconds, 1)}s`} />
+      <Metric label="Away possession" value={`${formatNum(pace.away_avg_possession_seconds, 1)}s`} />
+    </div>
+  </section>;
+}
+
+function LiveTeamStatistics({ live }: { live: LiveResponse }) {
+  const home = live.team_statistics?.home || {};
+  const away = live.team_statistics?.away || {};
+  if (!Object.keys(home).length && !Object.keys(away).length) return null;
+  const rows = [home, away];
+  return <section className="liveDataBlock">
+    <div className="sectionHeading"><div><p className="eyebrow">OFFICIAL LIVE BOX</p><h3>Team Statistics</h3></div><StatusPill label="LIVE" tone="red" /></div>
+    <div className="tableScroller"><table className="comparisonTable compactTable liveTeamStats"><thead><tr><th>Team</th><th>PTS</th><th>2PT</th><th>3PT</th><th>FT</th><th>REB</th><th>OREB</th><th>DREB</th><th>AST</th><th>TOV</th><th>PF</th></tr></thead><tbody>
+      {rows.map((row, index) => <tr key={String(row.tricode || index)}><td><strong>{String(row.name || row.tricode || (index ? "Away" : "Home"))}</strong></td><td>{stat(row.pts)}</td><td>{ratioStat(row.fg2)}</td><td>{ratioStat(row.fg3)}</td><td>{ratioStat(row.ft)}</td><td>{stat(row.reb)}</td><td>{stat(row.oreb)}</td><td>{stat(row.dreb)}</td><td>{stat(row.ast)}</td><td>{stat(row.tov)}</td><td>{stat(row.fouls)}</td></tr>)}
+    </tbody></table></div>
+  </section>;
+}
+
+function stat(value: unknown): string { return value == null ? "-" : String(value); }
+function ratioStat(value: unknown): string {
+  const raw = stat(value);
+  if (!raw.includes("/")) return raw;
+  const [made, attempts] = raw.split("/").map(Number);
+  return Number.isFinite(made) && Number.isFinite(attempts) && attempts > 0 ? `${raw} (${Math.round(made / attempts * 100)}%)` : raw;
+}
+function signed(value?: number | null): string { return value == null ? "-" : `${value >= 0 ? "+" : ""}${value.toFixed(1)}`; }
+function formatPercent(value?: number | null): string { return value == null ? "-" : `${value.toFixed(0)}%`; }
 
 export function SignalSummaryRail({ settledSummary }: { settledSummary?: SignalResponse["summary"] | null }) {
   const { signals, signalsError } = useLiveMatchState();
