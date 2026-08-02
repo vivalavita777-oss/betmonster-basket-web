@@ -49,7 +49,7 @@ export type PrematchBetItem = {
 };
 export type PrematchBetsResponse = {
   filters: Record<string, unknown>;
-  summary: { signals_total: number; metrics_eligible: number; settled: number; wins: number; losses: number; pushes: number; win_rate?: number | null; profit_units?: number | null; roi?: number | null; missing_odds: number; pending: number };
+  summary: { signals_total: number; bets_total: number; metrics_eligible: number; settled: number; wins: number; losses: number; pushes: number; win_rate?: number | null; profit_units?: number | null; roi?: number | null; missing_odds: number; pending: number };
   items: PrematchBetItem[];
   pagination: { page: number; page_size: number; total: number; pages: number };
 };

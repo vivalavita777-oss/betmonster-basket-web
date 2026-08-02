@@ -5,12 +5,12 @@ const {apiGet}=vi.hoisted(()=>({apiGet:vi.fn()}));
 vi.mock("@/lib/api",async()=>{const actual=await vi.importActual<object>("@/lib/api");return {...actual,apiGet}});
 import { PrematchBets } from "@/components/PrematchBets";
 
-const response={filters:{league:"WNBA"},summary:{signals_total:3,metrics_eligible:2,settled:2,wins:1,losses:1,pushes:0,win_rate:.5,profit_units:.4,roi:.2,missing_odds:0,pending:1},items:[{signal_id:"s1",game_id:"g1",league:"WNBA",tipoff_at_utc:"2026-07-31T18:00:00Z",home_team:"Chicago Sky",away_team:"Connecticut Sun",ruleset_version:"v0.1",rule_code:"WNBA_2PM_HOME_LINE_OVER",stage:"EXP",decision_status:"PLAY_HIGH",market:"2PM_HOME",raw_selection:"OVER",final_selection:"OVER",line:24.5,odds:1.9,projection:25.3,edge:.8,stake_units:1.5,is_primary:true,correlation_status:"PRIMARY",metrics_eligible:true,cohort:"FORWARD_CAPTURED",calculation_revision:"abcdef123456789",calculated_at_utc:"2026-07-31T17:00:00Z",line_updated_at_utc:"2026-07-31T16:00:00Z",snapshot_created_at_utc:"2026-07-31T17:01:00Z",result_status:"WIN",profit_units:1.35}],pagination:{page:1,page_size:50,total:1,pages:1}};
+const response={filters:{league:"WNBA"},summary:{signals_total:3,bets_total:2,metrics_eligible:2,settled:2,wins:1,losses:1,pushes:0,win_rate:.5,profit_units:.4,roi:.2,missing_odds:0,pending:1},items:[{signal_id:"s1",game_id:"g1",league:"WNBA",tipoff_at_utc:"2026-07-31T18:00:00Z",home_team:"Chicago Sky",away_team:"Connecticut Sun",ruleset_version:"v0.1",rule_code:"WNBA_2PM_HOME_LINE_OVER",stage:"EXP",decision_status:"PLAY_HIGH",market:"2PM_HOME",raw_selection:"OVER",final_selection:"OVER",line:24.5,odds:1.9,projection:25.3,edge:.8,stake_units:1.5,is_primary:true,correlation_status:"PRIMARY",metrics_eligible:true,cohort:"FORWARD_CAPTURED",calculation_revision:"abcdef123456789",calculated_at_utc:"2026-07-31T17:00:00Z",line_updated_at_utc:"2026-07-31T16:00:00Z",snapshot_created_at_utc:"2026-07-31T17:01:00Z",result_status:"WIN",profit_units:1.35}],pagination:{page:1,page_size:50,total:1,pages:1}};
 
 describe("Prematch Bets",()=>{
   beforeEach(()=>apiGet.mockReset().mockResolvedValue(response));
   it("renders backend KPIs, date groups and evidence drawer",async()=>{
-    render(<PrematchBets/>);expect(await screen.findByText("50.0%")).toBeTruthy();expect(screen.getByText("2026-07-31")).toBeTruthy();expect(screen.getByText("Chicago Sky vs Connecticut Sun")).toBeTruthy();
+    render(<PrematchBets/>);expect(await screen.findByText("50.0%")).toBeTruthy();expect(screen.getByText("Bets / Rows")).toBeTruthy();expect(screen.getByText("2 / 3")).toBeTruthy();expect(screen.getByText("2026-07-31")).toBeTruthy();expect(screen.getByText("Chicago Sky vs Connecticut Sun")).toBeTruthy();
     fireEvent.click(screen.getByText("Chicago Sky vs Connecticut Sun"));expect(screen.getByLabelText("Signal evidence")).toBeTruthy();expect(screen.getByText("Rule evidence")).toBeTruthy();
   });
   it("sends filters to API and resets them",async()=>{

@@ -22,9 +22,9 @@ export function PrematchBets(){
     <div className="sectionHeader"><div><h1>Prematch Bets</h1><p>{view==="current"?"One current decision per game and rule":"Immutable EXP/CONF revision history"}</p></div><span className="countBadge">{data?.pagination.total||0} decisions</span></div>
     <div className="betsViewSwitch" role="group" aria-label="Ledger view"><button className={view==="current"?"active":""} onClick={()=>{setView("current");setPage(1)}}>Current decisions</button><button className={view==="history"?"active":""} onClick={()=>{setView("history");setPage(1)}}>Revision history</button></div>
     <div className="betsKpis">
-      <Kpi label="Win / Loss" value={`${summary?.wins||0} / ${summary?.losses||0}`}/><Kpi label="Win Rate" value={percent(summary?.win_rate)}/><Kpi label="ROI" value={percent(summary?.roi)}/><Kpi label="Profit, u" value={number(summary?.profit_units,2)}/><Kpi label="Signals" value={String(summary?.signals_total||0)}/><Kpi label="Pending" value={String(summary?.pending||0)}/>
+      <Kpi label="Win / Loss" value={`${summary?.wins||0} / ${summary?.losses||0}`}/><Kpi label="Win Rate" value={percent(summary?.win_rate)}/><Kpi label="ROI" value={percent(summary?.roi)}/><Kpi label="Profit, u" value={number(summary?.profit_units,2)}/><Kpi label="Bets / Rows" value={`${summary?.bets_total||0} / ${summary?.signals_total||0}`}/><Kpi label="Pending bets" value={String(summary?.pending||0)}/>
     </div>
-    <p className="metricsScope">Metrics: one PRIMARY official PLAY/PLAY_HIGH signal per game and rule</p>
+    <p className="metricsScope">KPI: unique PRIMARY PLAY/PLAY_HIGH bets in the current filters; EXP-only 2PM bets are included</p>
     <form className="betsFilters" onSubmit={submit}>
       <Filter label="League"><select disabled value="WNBA"><option>WNBA</option></select></Filter>
       <Filter label="Date from"><input type="date" value={draft.date_from} onChange={e=>setDraft({...draft,date_from:e.target.value})}/></Filter>
