@@ -1443,6 +1443,7 @@ th {
 .resultBadge.pending,
 .resultBadge.pending_result { background: #1d4ed8; }
 .resultBadge.na { background: #334155; color: #cbd5e1; }
+.resultBadge.no_bet { background: #334155; color: #cbd5e1; }
 .pagination { display: flex; align-items: center; justify-content: center; gap: 12px; color: var(--muted); font-size: 12px; }
 .pagination button:disabled { opacity: .4; }
 .drawerBackdrop { position: fixed; inset: 0; z-index: 50; display: flex; justify-content: flex-end; background: rgba(1, 7, 14, .72); }
