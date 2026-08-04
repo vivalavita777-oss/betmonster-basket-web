@@ -1397,6 +1397,10 @@ th {
 .cardDate { display: none; }
 
 /* Prematch Bets workspace. */
+.activeFilterBar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 0;border-bottom:1px solid var(--border)}
+.activeFilterBar>span{color:var(--muted);font-size:12px;text-transform:uppercase}
+.activeFilterBar button{border:1px solid var(--border);background:var(--panel);color:var(--text);padding:5px 8px;border-radius:4px;font-size:12px;cursor:pointer}
+.activeFilterBar button:hover{border-color:var(--accent)}
 .prematchBetsPage { position: relative; }
 .betsKpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
 .betKpi { padding: 11px; border-top: 2px solid #22c55e; background: #0d1b2e; }

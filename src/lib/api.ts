@@ -46,11 +46,14 @@ export type PrematchBetItem = {
   actual_market_value?: number | null; profit_units?: number | null; settlement_evidence_json?: Record<string, unknown>;
   fact_result_status?: string | null; fact_market_value?: number | null;
   game_status?: string | null; official_stake_units?: number | null; revision_count?: number; confirmation_status?: string | null;
+  is_official_bet?: boolean; operational_decision_status?: string | null; research_decision_status?: string | null;
+  research_timing?: string | null; research_stake_units?: number | null; research_profit_units?: number | null;
+  research_is_primary?: boolean; research_correlation_status?: string | null;
   stage_history?: Array<{ signal_id?: string; stage: string; decision_status: string; final_selection?: string | null; line?: number | null; projection?: number | null; edge?: number | null; calculated_at_utc?: string | null }>;
 };
 export type PrematchBetsResponse = {
   filters: Record<string, unknown>;
-  summary: { signals_total: number; bets_total: number; metrics_eligible: number; settled: number; wins: number; losses: number; pushes: number; win_rate?: number | null; profit_units?: number | null; roi?: number | null; missing_odds: number; pending: number };
+  summary: { signals_total: number; bets_total: number; metrics_eligible: number; settled: number; wins: number; losses: number; pushes: number; win_rate?: number | null; profit_units?: number | null; roi?: number | null; missing_odds: number; pending: number; summary_kind?: "official_operational"|"hypothetical_research" };
   items: PrematchBetItem[];
   pagination: { page: number; page_size: number; total: number; pages: number };
 };
