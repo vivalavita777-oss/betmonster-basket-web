@@ -19,14 +19,20 @@ describe("MatchJsonDownload", () => {
 
   it("requests a fresh enriched export when the match is live", async () => {
     render(<MatchJsonDownload payload={{ game_id: "g1" }} live />);
-    fireEvent.click(screen.getByText("LIVE ANALYSIS JSON"));
+    fireEvent.click(screen.getByText("LIVE FORENSIC FULL"));
     await waitFor(() => expect(apiGet).toHaveBeenCalledWith("/api/v1/public/basket/matches/g1/analysis-export"));
     await waitFor(() => expect(URL.createObjectURL).toHaveBeenCalled());
   });
 
   it("offers the enriched export for a scheduled match without labeling it live", () => {
     render(<MatchJsonDownload payload={{ game_id: "g1" }} />);
-    expect(screen.queryByText("LIVE ANALYSIS JSON")).toBeNull();
-    expect(screen.getByText("ANALYSIS JSON")).toBeTruthy();
+    expect(screen.queryByText("LIVE FORENSIC FULL")).toBeNull();
+    expect(screen.getByText("FORENSIC FULL")).toBeTruthy();
+  });
+
+  it("requests compact v2 explicitly for LLM review", async () => {
+    render(<MatchJsonDownload payload={{ game_id: "g1" }} live />);
+    fireEvent.click(screen.getByText("LLM COMPACT"));
+    await waitFor(() => expect(apiGet).toHaveBeenCalledWith("/api/v1/public/basket/matches/g1/analysis-export?format=compact"));
   });
 });

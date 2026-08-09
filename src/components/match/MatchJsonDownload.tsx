@@ -6,7 +6,7 @@ import { apiGet } from "@/lib/api";
 import type { ApiObject } from "@/lib/matchTypes";
 
 export function MatchJsonDownload({ payload, compactPayload, live = false }: { payload: ApiObject; compactPayload?: ApiObject; live?: boolean }) {
-  const [liveExporting, setLiveExporting] = useState(false);
+  const [analysisExporting, setAnalysisExporting] = useState<"full" | "compact" | null>(null);
   const [liveExportError, setLiveExportError] = useState(false);
 
   function saveJson(source: ApiObject, kind: string) {
@@ -28,17 +28,18 @@ export function MatchJsonDownload({ payload, compactPayload, live = false }: { p
     saveJson(kind === "compact" && compactPayload ? compactPayload : payload, kind);
   }
 
-  async function downloadLiveAnalysis() {
-    setLiveExporting(true);
+  async function downloadAnalysis(format: "full" | "compact") {
+    setAnalysisExporting(format);
     setLiveExportError(false);
     try {
       const gameId = String(payload.game_id || "");
-      const fresh = await apiGet<ApiObject>(`/api/v1/public/basket/matches/${encodeURIComponent(gameId)}/analysis-export`);
-      saveJson(fresh, "live-analysis");
+      const query = format === "compact" ? "?format=compact" : "";
+      const fresh = await apiGet<ApiObject>(`/api/v1/public/basket/matches/${encodeURIComponent(gameId)}/analysis-export${query}`);
+      saveJson(fresh, format === "compact" ? "llm-compact-v2" : "forensic-full-v1");
     } catch {
       setLiveExportError(true);
     } finally {
-      setLiveExporting(false);
+      setAnalysisExporting(null);
     }
   }
 
@@ -53,11 +54,20 @@ export function MatchJsonDownload({ payload, compactPayload, live = false }: { p
       <button
         className="tabActionButton liveJsonButton"
         type="button"
-        disabled={liveExporting}
-        onClick={downloadLiveAnalysis}
-        title="Download current match state, signals, team form and recent model history"
+        disabled={analysisExporting !== null}
+        onClick={() => downloadAnalysis("full")}
+        title="Download the complete forensic match export"
       >
-        {liveExporting ? "PREPARING..." : live ? "LIVE ANALYSIS JSON" : "ANALYSIS JSON"}
+        {analysisExporting === "full" ? "PREPARING..." : live ? "LIVE FORENSIC FULL" : "FORENSIC FULL"}
+      </button>
+      <button
+        className="tabActionButton liveJsonButton"
+        type="button"
+        disabled={analysisExporting !== null}
+        onClick={() => downloadAnalysis("compact")}
+        title="Download the compact current-state export for LLM review"
+      >
+        {analysisExporting === "compact" ? "PREPARING..." : "LLM COMPACT"}
       </button>
       {liveExportError ? <span className="jsonDownloadError" role="alert">Export failed</span> : null}
     </>

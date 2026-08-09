@@ -1,12 +1,26 @@
 import { expect, test, type Page } from "@playwright/test";
 
 async function selectCssRadio(page: Page, selector: string) {
-  await page.locator(selector).evaluate((element) => {
-    const input = element as HTMLInputElement;
-    input.checked = true;
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-    input.dispatchEvent(new Event("change", { bubbles: true }));
-  });
+  const radio = page.locator(selector);
+  if (await radio.count()) {
+    await radio.evaluate((element) => {
+      const input = element as HTMLInputElement;
+      input.checked = true;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    return;
+  }
+  const tabs: Record<string, { name: string; value: string }> = {
+    "#match-tab-form": { name: "Team Form", value: "form" },
+    "#match-tab-signals": { name: "Signals", value: "signals" },
+    "#match-tab-meta": { name: "Meta", value: "meta" },
+    "#match-tab-result": { name: "Result", value: "result" },
+  };
+  const tab = tabs[selector];
+  if (!tab) throw new Error(`Unknown tab selector: ${selector}`);
+  await page.getByRole("navigation", { name: "Match sections" }).getByRole("link", { name: tab.name, exact: true }).click();
+  await page.waitForURL((url) => url.searchParams.get("tab") === tab.value);
 }
 
 test("match center pages render on desktop and mobile", async ({ page }) => {
@@ -36,7 +50,7 @@ test("match page renders legacy frozen snapshot as partial", async ({ page }) =>
   await selectCssRadio(page, "#line-tab-shots");
   await expect(page.getByRole("heading", { name: "2 & 3 PT Market" })).toBeVisible();
   await selectCssRadio(page, "#match-tab-form");
-  await expect(page.locator(".tabPanelForm")).toBeVisible();
+  await expect(page.locator("#team-form")).toBeVisible();
   await selectCssRadio(page, "#match-tab-meta");
   await expect(page.getByText("FROZEN PARTIAL")).toBeVisible();
   await expect(page.getByText("Calculation revision")).toBeVisible();
