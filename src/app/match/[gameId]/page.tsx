@@ -157,7 +157,7 @@ export default async function MatchPage({
               <MatchTabLink gameId={gameId} tab="meta" activeTab={activeTab}>Meta</MatchTabLink>
               {liveVisible ? <MatchTabLink gameId={gameId} tab="live" activeTab={activeTab}>Live</MatchTabLink> : null}
               <span className="tabSpacer" />
-              <MatchJsonDownload payload={jsonPayload} compactPayload={compactJsonPayload} />
+              <MatchJsonDownload payload={jsonPayload} compactPayload={compactJsonPayload} live={liveVisible} />
             </nav>
             <div className="matchTabPanels">
               {activeTab === "lines" ? <div className="matchTabPanel active">

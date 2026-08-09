@@ -1,10 +1,15 @@
 "use client";
 
+import { useState } from "react";
+
+import { apiGet } from "@/lib/api";
 import type { ApiObject } from "@/lib/matchTypes";
 
-export function MatchJsonDownload({ payload, compactPayload }: { payload: ApiObject; compactPayload?: ApiObject }) {
-  function downloadJson(kind: "full" | "compact") {
-    const source = kind === "compact" && compactPayload ? compactPayload : payload;
+export function MatchJsonDownload({ payload, compactPayload, live = false }: { payload: ApiObject; compactPayload?: ApiObject; live?: boolean }) {
+  const [liveExporting, setLiveExporting] = useState(false);
+  const [liveExportError, setLiveExportError] = useState(false);
+
+  function saveJson(source: ApiObject, kind: string) {
     const runtimePayload = { ...source, current_client_time: new Date().toISOString() };
     const gameId = String(payload.game_id || "match");
     const stamp = new Date().toISOString().replace(/[:.]/g, "-");
@@ -19,6 +24,24 @@ export function MatchJsonDownload({ payload, compactPayload }: { payload: ApiObj
     URL.revokeObjectURL(url);
   }
 
+  function downloadJson(kind: "full" | "compact") {
+    saveJson(kind === "compact" && compactPayload ? compactPayload : payload, kind);
+  }
+
+  async function downloadLiveAnalysis() {
+    setLiveExporting(true);
+    setLiveExportError(false);
+    try {
+      const gameId = String(payload.game_id || "");
+      const fresh = await apiGet<ApiObject>(`/api/v1/public/basket/matches/${encodeURIComponent(gameId)}/analysis-export`);
+      saveJson(fresh, "live-analysis");
+    } catch {
+      setLiveExportError(true);
+    } finally {
+      setLiveExporting(false);
+    }
+  }
+
   return (
     <>
       <button className="tabActionButton" type="button" onClick={() => downloadJson("full")}>
@@ -27,6 +50,16 @@ export function MatchJsonDownload({ payload, compactPayload }: { payload: ApiObj
       <button className="tabActionButton" type="button" onClick={() => downloadJson("compact")}>
         JSON COMPACT
       </button>
+      <button
+        className="tabActionButton liveJsonButton"
+        type="button"
+        disabled={liveExporting}
+        onClick={downloadLiveAnalysis}
+        title="Download current match state, signals, team form and recent model history"
+      >
+        {liveExporting ? "PREPARING..." : live ? "LIVE ANALYSIS JSON" : "ANALYSIS JSON"}
+      </button>
+      {liveExportError ? <span className="jsonDownloadError" role="alert">Export failed</span> : null}
     </>
   );
 }

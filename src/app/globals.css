@@ -1410,6 +1410,22 @@ th {
 .betsViewSwitch { display: inline-grid; grid-template-columns: repeat(2, minmax(150px, 1fr)); width: max-content; padding: 3px; border: 1px solid #315475; border-radius: 6px; background: #081521; }
 .betsViewSwitch button { min-height: 32px; padding: 6px 10px; border: 0; border-radius: 4px; background: transparent; color: var(--muted); font: inherit; font-size: 12px; font-weight: 800; }
 .betsViewSwitch button.active { background: #15803d; color: #fff; }
+.betsQuickViews { display: flex; flex-wrap: wrap; gap: 6px; }
+.betsQuickViews button { min-height: 32px; padding: 6px 10px; border: 1px solid #315475; border-radius: 5px; background: #0a1728; color: #cbd5e1; font: inherit; font-size: 11px; font-weight: 800; cursor: pointer; }
+.betsQuickViews button.active { border-color: #22c55e; background: #123a25; color: #fff; }
+.betsExplanation { display: flex; gap: 8px 16px; align-items: baseline; padding: 10px 12px; border-left: 3px solid #38bdf8; background: #0b1a2b; color: #cbd5e1; font-size: 12px; }
+.betsExplanation strong { color: #f8fafc; white-space: nowrap; }
+.liveJsonButton { border-color: #ef4444; color: #fff; }
+.liveJsonButton:disabled { cursor: wait; opacity: .65; }
+.jsonDownloadError { align-self: center; color: #fca5a5; font-size: 11px; font-weight: 700; }
+.betsQuickViews { display: flex; flex-wrap: wrap; gap: 6px; }
+.betsQuickViews button { min-height: 32px; padding: 6px 10px; border: 1px solid #315475; border-radius: 5px; background: #0a1728; color: #cbd5e1; font: inherit; font-size: 11px; font-weight: 800; cursor: pointer; }
+.betsQuickViews button.active { border-color: #22c55e; background: #123a25; color: #fff; }
+.betsExplanation { display: flex; gap: 8px 16px; align-items: baseline; padding: 10px 12px; border-left: 3px solid #38bdf8; background: #0b1a2b; color: #cbd5e1; font-size: 12px; }
+.betsExplanation strong { color: #f8fafc; white-space: nowrap; }
+.liveJsonButton { border-color: #ef4444; color: #fff; }
+.liveJsonButton:disabled { cursor: wait; opacity: .65; }
+.jsonDownloadError { align-self: center; color: #fca5a5; font-size: 11px; font-weight: 700; }
 .betsFilters { display: grid; grid-template-columns: repeat(6, minmax(130px, 1fr)); gap: 8px; padding: 12px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .filterField { display: grid; gap: 4px; min-width: 0; }
 .filterField span { color: var(--muted); font-size: 10px; font-weight: 700; text-transform: uppercase; }
@@ -1469,6 +1485,10 @@ th {
   .betsKpis { grid-template-columns: repeat(2, 1fr); }
   .betsFilters { grid-template-columns: 1fr; }
   .betsViewSwitch { width: 100%; grid-template-columns: 1fr 1fr; }
+  .betsQuickViews { display: grid; grid-template-columns: 1fr 1fr; }
+  .betsExplanation { display: grid; }
+  .betsQuickViews { display: grid; grid-template-columns: 1fr 1fr; }
+  .betsExplanation { display: grid; }
   .filterActions { align-items: stretch; }
   .bottomNav { grid-template-columns: repeat(6, 1fr); overflow-x: auto; }
   .bottomNav a { font-size: 10px; }

@@ -10,7 +10,7 @@ const response={filters:{league:"WNBA"},summary:{signals_total:3,bets_total:2,me
 describe("Prematch Bets",()=>{
   beforeEach(()=>apiGet.mockReset().mockResolvedValue(response));
   it("renders backend KPIs, date groups and evidence drawer",async()=>{
-    render(<PrematchBets/>);expect(await screen.findByText("50.0%")).toBeTruthy();expect(screen.getByText("Official Bets / Rows")).toBeTruthy();expect(screen.getByText("2 / 3")).toBeTruthy();expect(screen.getByText("2026-07-31")).toBeTruthy();expect(screen.getByText("Chicago Sky vs Connecticut Sun")).toBeTruthy();
+    render(<PrematchBets/>);expect(await screen.findByText("50.0%")).toBeTruthy();expect(screen.getByText("Official Bets / Decision Rows")).toBeTruthy();expect(screen.getByText("2 / 3")).toBeTruthy();expect(screen.getByText("2026-07-31")).toBeTruthy();expect(screen.getByText("Chicago Sky vs Connecticut Sun")).toBeTruthy();
     fireEvent.click(screen.getByText("Chicago Sky vs Connecticut Sun"));expect(screen.getByLabelText("Signal evidence")).toBeTruthy();expect(screen.getByText("Rule evidence")).toBeTruthy();
   });
   it("sends filters to API and resets them",async()=>{
@@ -28,5 +28,11 @@ describe("Prematch Bets",()=>{
     render(<PrematchBets/>);await screen.findByText("50.0%");fireEvent.click(screen.getByText("Research replay"));
     await waitFor(()=>expect(apiGet.mock.calls.some(([path])=>String(path).includes("scope=research"))).toBe(true));
     expect(screen.getByText("Would Win / Loss")).toBeTruthy();expect(screen.getByText("Candidates / Rows")).toBeTruthy();
+  });
+  it("offers direct PLAY_HIGH views by calculation stage",async()=>{
+    render(<PrematchBets/>);await screen.findByText("50.0%");fireEvent.click(screen.getByText("CONF PLAY HIGH"));
+    await waitFor(()=>expect(apiGet.mock.calls.some(([path])=>String(path).includes("view=history")&&String(path).includes("stage=CONF")&&String(path).includes("decision_status=PLAY_HIGH"))).toBe(true));
+    fireEvent.click(screen.getByText("All official PLAY"));
+    await waitFor(()=>expect(apiGet.mock.calls.some(([path])=>String(path).includes("decision_status=PLAY%2CPLAY_HIGH"))).toBe(true));
   });
 });
