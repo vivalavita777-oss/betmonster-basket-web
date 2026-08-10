@@ -53,4 +53,20 @@ describe("match_analysis_export_v2", () => {
     expect(compact.schema_version).toBe("match_analysis_export_v2_compact");
     expect(compact.game_id).toBe("1022600243");
   });
+
+  it("uses the authoritative live payload when available and otherwise keeps the scheduled fallback", () => {
+    const page = pageFixture();
+    const scheduled = buildMatchAnalysisExportV2(page, "full", "2026-08-10T20:00:00Z");
+    const live = buildMatchAnalysisExportV2(page, "full", "2026-08-10T20:00:00Z", {
+      game_id: "1022600243",
+      available: true,
+      status: "live",
+      score: { home: 21, away: 18 },
+      clock: { period: "Q1", timer: "07:42" },
+      quarter_scores: [{ period: "Q1", home: 21, away: 18 }],
+      live_projection: { total: 169.5 },
+    });
+    expect((scheduled.live_latest as { available: boolean }).available).toBe(false);
+    expect(live.live_latest).toMatchObject({ available: true, status: "live", score: { home: 21, away: 18 }, clock: { period: "Q1", timer: "07:42" } });
+  });
 });

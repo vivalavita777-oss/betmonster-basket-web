@@ -63,7 +63,12 @@ export function selectDisplayAnalytics(match: MatchDetailResponse, current: Matc
   return Object.keys(asObject(current)).length ? current : (Object.keys(frozenAnalytics).length ? frozenAnalytics : current);
 }
 
-export function buildMatchAnalysisExportV2(pageData: MatchPageResponse, activeTab = "full", exportedAt = new Date().toISOString()): ApiObject {
+export function buildMatchAnalysisExportV2(
+  pageData: MatchPageResponse,
+  activeTab = "full",
+  exportedAt = new Date().toISOString(),
+  authoritativeLive?: LiveResponse | null,
+): ApiObject {
   const gameId = pageData.game_id;
   const match = pageData.match;
   const prematch = pageData.prematch || emptyPrematch;
@@ -92,7 +97,9 @@ export function buildMatchAnalysisExportV2(pageData: MatchPageResponse, activeTa
     analytics: displayAnalytics,
     signals_latest: initialSignals,
     frozen_rule_decisions: prematchBets,
-    live_latest: initialLive(match),
+    // The browser polls this exact backend resource. The export route uses it
+    // once at generation time and falls back only when Redis/live data is absent.
+    live_latest: authoritativeLive?.available ? authoritativeLive : initialLive(match),
     projection_matrix: displayAnalytics.projection_matrix,
     hit_rates: displayAnalytics.hit_rates,
     recommendation_candidates: displayAnalytics.recommendation_candidates,
@@ -134,10 +141,13 @@ export function buildMatchAnalysisExportV2Compact(pageData: MatchPageResponse, e
 }
 
 export async function getCurrentMatchAnalysisExportV2(gameId: string, compact = false): Promise<ApiObject> {
-  const pageData = await serverApiGet<MatchPageResponse>(
-    `/api/v1/public/basket/matches/${encodeURIComponent(gameId)}/page?sections=${encodeURIComponent(FULL_EXPORT_SECTIONS)}`,
-  );
-  return compact ? buildMatchAnalysisExportV2Compact(pageData) : buildMatchAnalysisExportV2(pageData, "full");
+  const [pageData, live] = await Promise.all([
+    serverApiGet<MatchPageResponse>(
+      `/api/v1/public/basket/matches/${encodeURIComponent(gameId)}/page?sections=${encodeURIComponent(FULL_EXPORT_SECTIONS)}`,
+    ),
+    serverApiGet<LiveResponse>(`/api/v1/public/basket/matches/${encodeURIComponent(gameId)}/live`).catch(() => null),
+  ]);
+  return compact ? buildMatchAnalysisExportV2Compact(pageData) : buildMatchAnalysisExportV2(pageData, "full", new Date().toISOString(), live);
 }
 
 export function frozenDecisionPreview(pageData: MatchPageResponse): Array<Record<string, unknown>> {
