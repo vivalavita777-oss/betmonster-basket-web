@@ -1,4 +1,4 @@
-export const APP_TIMEZONE = process.env.NEXT_PUBLIC_APP_TIMEZONE || "America/New_York";
+export const APP_TIMEZONE = process.env.NEXT_PUBLIC_APP_TIMEZONE || "Europe/Moscow";
 
 function dateParts(value: Date): Record<string, string> {
   const parts = new Intl.DateTimeFormat("en-US", {

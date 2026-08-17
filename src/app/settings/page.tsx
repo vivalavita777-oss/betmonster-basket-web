@@ -7,7 +7,7 @@ export default function SettingsPage() {
       <div className="panel">
         <h2>Environment</h2>
         <p>Backend proxy: <code>/api/backend</code></p>
-        <p>App timezone: <code>{process.env.NEXT_PUBLIC_APP_TIMEZONE || "America/New_York"}</code></p>
+        <p>App timezone: <code>{process.env.NEXT_PUBLIC_APP_TIMEZONE || "Europe/Moscow"}</code></p>
       </div>
     </section>
   );

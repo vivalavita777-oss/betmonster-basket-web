@@ -3,13 +3,13 @@
 import useSWR from "swr";
 import Link from "next/link";
 import { apiGet, MatchListResponse } from "@/lib/api";
-import { addDaysIso } from "@/lib/time";
+import { addDaysIso, APP_TIMEZONE } from "@/lib/time";
 import { MatchCard } from "./MatchCard";
 
 const fetcher = (path: string) => apiGet<MatchListResponse>(path);
 
 export function MatchCenter({ date, league }: { date: string; league?: "WNBA" | "NBL1" }) {
-  const query = league ? `&league=${league}` : "";
+  const query = `${league ? `&league=${league}` : ""}&timezone=${encodeURIComponent(APP_TIMEZONE)}`;
   const { data, error, isLoading } = useSWR(`/api/v1/public/basket/matches?date=${date}${query}`, fetcher, {
     refreshInterval: 60000
   });
