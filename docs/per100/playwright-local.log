@@ -1,13 +1,13 @@
 
 Running 8 tests using 1 worker
 
-  ok 1 [chromium] › tests\e2e\per100.spec.ts:7:5 › home preserves concept and RU/EN navigation (2.7s)
-  ok 2 [chromium] › tests\e2e\per100.spec.ts:14:5 › real game52 flow, interval drill and ASOF (16.2s)
-  ok 3 [chromium] › tests\e2e\per100.spec.ts:36:5 › 2026 explicitly lacks Game Flow and seasons keep identity (3.3s)
-  ok 4 [chromium] › tests\e2e\per100.spec.ts:44:5 › game45 OT and opponent-scoring quality, game9 boundary (12.4s)
-  ok 5 [mobile] › tests\e2e\per100.spec.ts:7:5 › home preserves concept and RU/EN navigation (2.9s)
-  ok 6 [mobile] › tests\e2e\per100.spec.ts:14:5 › real game52 flow, interval drill and ASOF (14.6s)
-  ok 7 [mobile] › tests\e2e\per100.spec.ts:36:5 › 2026 explicitly lacks Game Flow and seasons keep identity (4.1s)
-  ok 8 [mobile] › tests\e2e\per100.spec.ts:44:5 › game45 OT and opponent-scoring quality, game9 boundary (12.9s)
+  ok 1 [chromium] › tests\e2e\per100.spec.ts:7:5 › home preserves concept and RU/EN navigation (2.3s)
+  ok 2 [chromium] › tests\e2e\per100.spec.ts:14:5 › real game52 flow, interval drill and ASOF (13.8s)
+  ok 3 [chromium] › tests\e2e\per100.spec.ts:38:5 › 2026 explicitly lacks Game Flow and seasons keep identity (3.1s)
+  ok 4 [chromium] › tests\e2e\per100.spec.ts:46:5 › game45 OT and opponent-scoring quality, game9 boundary (15.2s)
+  ok 5 [mobile] › tests\e2e\per100.spec.ts:7:5 › home preserves concept and RU/EN navigation (3.0s)
+  ok 6 [mobile] › tests\e2e\per100.spec.ts:14:5 › real game52 flow, interval drill and ASOF (16.6s)
+  ok 7 [mobile] › tests\e2e\per100.spec.ts:38:5 › 2026 explicitly lacks Game Flow and seasons keep identity (5.3s)
+  ok 8 [mobile] › tests\e2e\per100.spec.ts:46:5 › game45 OT and opponent-scoring quality, game9 boundary (15.1s)
 
-  8 passed (1.3m)
+  8 passed (1.4m)
