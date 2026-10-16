@@ -47,10 +47,12 @@ test('2026 explicitly lacks Game Flow and seasons keep identity',async({page},in
  await page.screenshot({path:`${screenshots}/schedule2026-${info.project.name}.png`,fullPage:true});
 });
 
-test('scheduled games filter across pages and team AS-OF loads',async({page})=>{
+test('scheduled games filter across pages and team AS-OF loads',async({page},info)=>{
  await page.goto('/schedule?lang=ru');
  await page.getByRole('button',{name:'Предстоящие',exact:true}).click();
  await expect(page.locator('a.game').first()).toContainText('#55');
+ await page.screenshot({path:`${screenshots}/schedule-scheduled-${info.project.name}.png`,fullPage:true});
+ await page.screenshot({path:`${screenshots}/schedule-scheduled-viewport-${info.project.name}.png`});
  expect(await page.getByLabel('UTC date').locator('option').count()).toBeGreaterThan(1);
  await page.goto('/teams/euroleague/2027/Hapoel%20Tel%20Aviv?game_id=48&lang=ru');
  await expect(page.getByRole('heading',{name:'Hapoel Tel Aviv',exact:true})).toBeVisible();
