@@ -1,0 +1,2 @@
+import {Team} from '@/components/per100/Team';
+export default async function Page({params,searchParams}:{params:Promise<{league:string;season:string;team:string}>;searchParams:Promise<{game_id?:string}>}){const {league,season,team}=await params;const {game_id}=await searchParams;return game_id?<Team league={league} season={season} team={team} gameId={game_id}/>:<div className="empty">AS-OF target required · Откройте профиль из страницы матча.</div>}

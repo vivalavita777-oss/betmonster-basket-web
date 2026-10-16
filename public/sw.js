@@ -1,6 +1,6 @@
-const SHELL_CACHE = "basket-monster-shell-v3";
-const STATIC_CACHE = "basket-monster-static-v3";
-const PAGE_CACHE = "basket-monster-pages-v3";
+const SHELL_CACHE = "per100-shell-v1";
+const STATIC_CACHE = "per100-static-v1";
+const PAGE_CACHE = "per100-pages-v1";
 const SHELL = ["/", "/offline", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png"];
 
 self.addEventListener("install", (event) => {
@@ -22,7 +22,7 @@ self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
   const url = new URL(event.request.url);
 
-  if (url.pathname.startsWith("/api/backend/")) {
+  if (url.pathname.startsWith("/api/")) {
     event.respondWith(fetch(event.request));
     return;
   }
@@ -32,8 +32,8 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  if (SHELL.includes(url.pathname)) {
-    event.respondWith(cacheFirst(event.request, SHELL_CACHE));
+  if (url.pathname === "/") {
+    event.respondWith(networkFirst(event.request, PAGE_CACHE));
     return;
   }
 

@@ -1,7 +1,7 @@
 {
-  "name": "Basket Monster",
-  "short_name": "BasketMonster",
-  "description": "Basketball match center, live signals, and performance tracking.",
+  "name": "PER100",
+  "short_name": "PER100",
+  "description": "Basketball intelligence at possession level.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

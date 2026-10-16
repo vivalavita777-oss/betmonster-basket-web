@@ -4,10 +4,12 @@ const port = process.env.PLAYWRIGHT_PORT || "3000";
 
 export default defineConfig({
   testDir: "./tests/e2e",
+  expect: {timeout: 30000},
   use: {
     baseURL: `http://127.0.0.1:${port}`,
     serviceWorkers: "block",
     trace: "on-first-retry"
+    ,launchOptions: {channel: "chrome"}
   },
   projects: [
     { name: "chromium", use: { ...devices["Desktop Chrome"] } },

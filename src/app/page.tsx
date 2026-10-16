@@ -1,6 +1,2 @@
-import { redirect } from "next/navigation";
-import { appTodayIso } from "@/lib/time";
-
-export default function HomePage() {
-  redirect(`/basket/${appTodayIso()}`);
-}
+import {Home} from '@/components/per100/Home';
+export default function Page(){return <Home/>}

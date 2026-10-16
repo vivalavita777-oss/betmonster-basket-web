@@ -1,11 +1,13 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
-import { Shell } from "@/components/Shell";
+import "./per100-concept.css";
+import "./per100-functional.css";
+import { SiteFrame } from "@/components/per100/SiteFrame";
 import { PwaRegister } from "@/components/PwaRegister";
 
 export const metadata: Metadata = {
-  title: "Basket Monster",
-  description: "Basketball match center, live signals, recommendations, and performance.",
+  title: "PER100 — Basketball Intelligence",
+  description: "Basketball intelligence at possession level. Official BX, canonical PBP and Game Flow.",
   manifest: "/manifest.webmanifest",
   icons: {
     icon: [
@@ -14,7 +16,7 @@ export const metadata: Metadata = {
     ],
     apple: "/apple-touch-icon.png"
   },
-  appleWebApp: { capable: true, title: "Basket Monster", statusBarStyle: "black-translucent" }
+  appleWebApp: { capable: true, title: "PER100", statusBarStyle: "black-translucent" }
 };
 
 export const viewport: Viewport = {
@@ -25,10 +27,10 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="ru">
       <body>
         <PwaRegister />
-        <Shell>{children}</Shell>
+        <SiteFrame>{children}</SiteFrame>
       </body>
     </html>
   );

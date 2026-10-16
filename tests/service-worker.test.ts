@@ -4,14 +4,14 @@ import { describe, expect, it } from "vitest";
 describe("service worker API strategy", () => {
   const source = readFileSync("public/sw.js", "utf-8");
 
-  it("uses v3 caches", () => {
-    expect(source).toContain("basket-monster-shell-v3");
-    expect(source).toContain("basket-monster-static-v3");
-    expect(source).toContain("basket-monster-pages-v3");
+  it("uses a fresh PER100 cache namespace", () => {
+    expect(source).toContain("per100-shell-v1");
+    expect(source).toContain("per100-static-v1");
+    expect(source).toContain("per100-pages-v1");
   });
 
   it("keeps backend API requests network-only", () => {
-    expect(source).toContain('url.pathname.startsWith("/api/backend/")');
+    expect(source).toContain('url.pathname.startsWith("/api/")');
     expect(source).toContain("event.respondWith(fetch(event.request))");
     expect(source).not.toContain("isNetworkOnlyApi");
   });
