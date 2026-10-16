@@ -15,10 +15,10 @@ export function Shell({ children }: { children: ReactNode }) {
     <div className="appShell">
       <header className="topbar">
         <Link href="/" className="brand">
-          <span className="brandMark">BM</span>
+          <span className="brandMark">P</span>
           <span>
-            <strong>Basket Monster</strong>
-            <small>Public Match Center</small>
+            <strong>PER100</strong>
+            <small>Basketball Intelligence</small>
           </span>
         </Link>
         <nav className="desktopNav">

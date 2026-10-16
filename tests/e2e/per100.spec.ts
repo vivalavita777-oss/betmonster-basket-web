@@ -17,6 +17,10 @@ test('real game52 flow, interval drill and ASOF',async({page},info)=>{
  await expect(page.getByRole('heading',{name:'Valencia — Maccabi Tel Aviv'})).toBeVisible();
  await expect(page.getByText('88 : 91',{exact:true})).toBeVisible();
  await expect(page.getByRole('button',{name:'Q1:0-200',exact:true})).toBeVisible({timeout:60000});
+ await page.getByRole('button',{name:'MATCH',exact:true}).click();
+ await expect(page.getByText('76',{exact:true}).first()).toBeVisible();
+ await expect(page.getByText('75',{exact:true}).first()).toBeVisible();
+ await page.getByRole('button',{name:'Q1',exact:true}).click();
  await expect(page.getByText(/8, 15, 26, 34, 45/)).toBeVisible();
  await page.screenshot({path:`${screenshots}/game52-${info.project.name}.png`,fullPage:true});
  await page.screenshot({path:`${screenshots}/game52-viewport-${info.project.name}.png`});
@@ -46,6 +50,7 @@ test('2026 explicitly lacks Game Flow and seasons keep identity',async({page},in
 test('game45 OT and opponent-scoring quality, game9 boundary',async({page})=>{
  await page.goto('/games/euroleague/2027/45?lang=ru');
  await expect(page.getByRole('button',{name:'OT1',exact:true})).toBeVisible({timeout:60000});
+ await expect(page.locator('.alert')).toContainText('Качество C');
  await page.getByRole('button',{name:'OT1',exact:true}).click();
  await expect(page.getByRole('button',{name:'OT1:0-200',exact:true})).toBeVisible();
  await page.goto('/games/euroleague/2027/9');

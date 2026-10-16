@@ -114,7 +114,7 @@ export function buildMatchAnalysisExportV2(
       tipoff_at: displayAnalytics.tipoff_at,
       frozen_snapshot_at: frozen.snapshot_at,
     },
-    ai_context: { purpose: "Basket Monster match center evaluation", note: `Lazy export for active tab: ${activeTab}. Included API sections: ${pageData.included.join(", ")}.` },
+    ai_context: { purpose: "PER100 match center evaluation", note: `Lazy export for active tab: ${activeTab}. Included API sections: ${pageData.included.join(", ")}.` },
   };
 }
 
