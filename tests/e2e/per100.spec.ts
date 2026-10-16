@@ -21,7 +21,7 @@ test('real game52 flow, interval drill and ASOF',async({page},info)=>{
  await expect(page.getByText('76',{exact:true}).first()).toBeVisible();
  await expect(page.getByText('75',{exact:true}).first()).toBeVisible();
  await page.getByRole('button',{name:'Q1',exact:true}).click();
- await expect(page.getByText(/Target game excluded|Целевой матч исключён/)).toBeVisible();
+ await expect(page.getByText(/Target game excluded|Целевой матч исключён/).first()).toBeVisible();
  await page.screenshot({path:`${screenshots}/game52-${info.project.name}.png`,fullPage:true});
  await page.screenshot({path:`${screenshots}/game52-viewport-${info.project.name}.png`});
  await page.getByRole('button',{name:'Q1:0-200',exact:true}).click();
@@ -34,7 +34,7 @@ test('real game52 flow, interval drill and ASOF',async({page},info)=>{
  await expect(page.getByRole('button',{name:'Q1:0-120',exact:true})).toBeVisible();
  await page.getByRole('button',{name:'5:00',exact:true}).click();
  await expect(page.getByRole('button',{name:'Q1:0-300',exact:true})).toBeVisible();
- await expect(page.getByText(/Target game excluded|Целевой матч исключён/)).toBeVisible();
+ await expect(page.getByText(/Target game excluded|Целевой матч исключён/).first()).toBeVisible();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBeTruthy();
  expect(errors).toEqual([]);
 });
