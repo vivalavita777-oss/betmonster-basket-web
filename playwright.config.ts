@@ -6,7 +6,7 @@ export default defineConfig({
   testDir: "./tests/e2e",
   expect: {timeout: 30000},
   use: {
-    baseURL: `http://127.0.0.1:${port}`,
+    baseURL: process.env.PLAYWRIGHT_BASE_URL || `http://127.0.0.1:${port}`,
     serviceWorkers: "block",
     trace: "on-first-retry"
     ,launchOptions: {channel: "chrome"}
@@ -15,7 +15,7 @@ export default defineConfig({
     { name: "chromium", use: { ...devices["Desktop Chrome"] } },
     { name: "mobile", use: { ...devices["Pixel 7"] } }
   ],
-  webServer: {
+  webServer: process.env.PLAYWRIGHT_BASE_URL ? undefined : {
     command: `node node_modules/next/dist/bin/next dev -H 127.0.0.1 -p ${port}`,
     url: `http://127.0.0.1:${port}`,
     reuseExistingServer: true

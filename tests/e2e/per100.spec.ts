@@ -1,7 +1,7 @@
 import {test,expect} from '@playwright/test';
 import fs from 'node:fs';
 test.setTimeout(120000);
-const screenshots='docs/per100/screenshots';
+const screenshots=process.env.PER100_SCREENSHOT_DIR || 'docs/per100/screenshots';
 test.beforeAll(()=>fs.mkdirSync(screenshots,{recursive:true}));
 
 test('home preserves concept and RU/EN navigation',async({page},info)=>{
@@ -17,7 +17,9 @@ test('real game52 flow, interval drill and ASOF',async({page},info)=>{
  await expect(page.getByRole('heading',{name:'Valencia — Maccabi Tel Aviv'})).toBeVisible();
  await expect(page.getByText('88 : 91',{exact:true})).toBeVisible();
  await expect(page.getByRole('button',{name:'Q1:0-200',exact:true})).toBeVisible({timeout:60000});
+ await expect(page.getByText(/8, 15, 26, 34, 45/)).toBeVisible();
  await page.screenshot({path:`${screenshots}/game52-${info.project.name}.png`,fullPage:true});
+ await page.screenshot({path:`${screenshots}/game52-viewport-${info.project.name}.png`});
  await page.getByRole('button',{name:'Q1:0-200',exact:true}).click();
  await expect(page.getByTestId('drill-down')).toBeVisible();
  await page.getByTestId('drill-down').getByRole('button',{expanded:false}).first().click();
