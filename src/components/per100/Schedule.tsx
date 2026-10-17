@@ -12,17 +12,9 @@ let leaguesRequest:Promise<Leagues>|null=null;
 function fetchLeagues():Promise<Leagues>{
  if(!leaguesRequest){
   leaguesRequest=(async()=>{
-   for(let attempt=0;attempt<2;attempt++){
-    try{
-     const response=await fetch('/api/backend/api/v2/leagues',{cache:'no-store'});
-     if(response.ok)return await response.json() as Leagues;
-     if(response.status<500||attempt===1)throw Error(String(response.status));
-    }catch(reason){
-     if(attempt===1)throw reason;
-    }
-    await new Promise(resolve=>setTimeout(resolve,300));
-   }
-   throw Error('League list unavailable');
+   const response=await fetch('/api/backend/api/v2/leagues',{cache:'no-store'});
+   if(!response.ok)throw Error(String(response.status));
+   return await response.json() as Leagues;
   })();
   void leaguesRequest.catch(()=>{leaguesRequest=null});
  }
