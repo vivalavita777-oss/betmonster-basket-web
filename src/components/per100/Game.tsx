@@ -1,12 +1,10 @@
 "use client";
 import {useEffect,useState} from 'react';
 import Link from 'next/link';
-import type {GameSummary,Flow,Segment,Page,Possession,Event} from '@/lib/per100/types';
+import type {GameSummary,Flow,Segment,Page,Possession,Event,CenterBlock,MarketsData,ModelsData} from '@/lib/per100/types';
 import {useLocale} from './Per100Shell';
 import {MetricCard,number} from './MetricCard';
-import {Team} from './Team';
-
-function useRead<T>(url:string|null){const [data,setData]=useState<T|null>(null);const [error,setError]=useState('');useEffect(()=>{setData(null);setError('');if(!url)return;const c=new AbortController();fetch('/api/backend'+url,{signal:c.signal,cache:'no-store'}).then(async r=>{if(!r.ok)throw Error(String(r.status));return r.json()}).then(setData).catch(e=>{if(e.name!=='AbortError')setError(e.message)});return()=>c.abort()},[url]);return {data,error}}
+import {useRead,PregameProfiles,MarketHero,LineMarketsSection,TeamFormSection,PlayersSection,ResultSection,SignalsSection,MetaSection} from './MatchCenter';
 
 function EventList({page}:{page:Page<Event>|null}){const {t}=useLocale();return <div className="table-scroll"><table><thead><tr><th>#</th><th>{t('Время','Clock')}</th><th>{t('Команда / действие','Team / action')}</th><th>{t('Счёт','Score')}</th><th>{t('Качество','Quality')}</th></tr></thead><tbody>{page?.items.map(e=><tr key={e.event_uid} title={e.event_uid}><td>{e.event_seq}</td><td>Q{e.period} · {e.clock}<br/><span className="small">{e.game_elapsed_sec}s</span></td><td>{e.team_name||e.event_side||'—'}<br/>{e.event_type}</td><td>{e.score_home_before}:{e.score_away_before} → {e.score_home_after}:{e.score_away_after}</td><td>{e.event_quality_status}</td></tr>)}</tbody></table>{page&&!page.items.length&&<p>{t('Нет событий','No events')}</p>}</div>}
 
@@ -25,6 +23,9 @@ function DrillDown({base,segment}:{base:string;segment:Segment}){
  <div className="filters" style={{marginTop:12}}><button className="btn" disabled={!cursor} onClick={()=>setCursor(0)}>{t('В начало','First page')}</button><button className="btn" disabled={next==null} onClick={()=>setCursor(next!)}>{t('Ещё','More')} →</button></div></section>
 }
 
+function quarterNumber(key:string){return /^ot/i.test(key)?4+Number(key.slice(2)):Number(key.replace(/^q/i,''))}
+function quarterLabel(key:string){const n=quarterNumber(key);return Number.isFinite(n)?n>4?`OT${n-4}`:`Q${n}`:key}
+
 export function Game({league,season,gameId}:{league:string;season:string;gameId:string}){
  const {t,lang}=useLocale();
  const isEuroLeague=league.toLowerCase()==='euroleague';
@@ -33,9 +34,14 @@ export function Game({league,season,gameId}:{league:string;season:string;gameId:
  const [period,setPeriod]=useState('Q1');
  const [selected,setSelected]=useState<string|null>(null);
  const [basis,setBasis]=useState<'event_time'|'possession_end'>('event_time');
- const [activeTab,setActiveTab]=useState<'result'|'flow'>('result');
+ const [activeTab,setActiveTab]=useState<'lines'|'form'|'players'|'signals'|'recommendations'|'result'|'meta'|'flow'>('lines');
+ const [profileWindow,setProfileWindow]=useState('season');
+ const [profileSide,setProfileSide]=useState('all');
+ const [profileStatus,setProfileStatus]=useState('LOADING');
  const summary=useRead<GameSummary>(`${base}/summary`);
  const g=summary.data?.game;
+ const markets=useRead<CenterBlock<MarketsData>>(g?`${base}/markets`:null);
+ const models=useRead<CenterBlock<ModelsData>>(g&&['lines','meta','recommendations'].includes(activeTab)?`${base}/models`:null);
  const flowUrl=isEuroLeague&&g?.has_game_flow_v2?`${base}/flow?window_sec=${window}`:null;
  const flow=useRead<Flow>(flowUrl);
  const f=flow.data;
@@ -48,17 +54,17 @@ export function Game({league,season,gameId}:{league:string;season:string;gameId:
  const leagueName=g?.league||league;
  const seasonName=g?.season||season;
  const quarterKeys=[...new Set([...Object.keys(g?.team_home_q||{}),...Object.keys(g?.team_away_q||{})])]
-  .sort((a,b)=>Number(a)-Number(b));
+  .sort((a,b)=>quarterNumber(a)-quarterNumber(b));
  const status=g?.status||'—';
  const dateText=g?.game_date?new Date(g.game_date).toLocaleString(lang==='ru'?'ru-RU':'en-GB'):'—';
 
  useEffect(()=>{
   if(!g)return;
-  setActiveTab(canShowFlowTab&&g.status==='finished'?'flow':'result');
+  setActiveTab(g.status==='finished'?(canShowFlowTab?'flow':'result'):'lines');
  },[canShowFlowTab,g?.game_id,g?.status]);
  useEffect(()=>{
-  if(flow.error||(flow.data&&!flow.data.available))setActiveTab('result');
- },[flow.error,flow.data?.available]);
+  if(activeTab==='flow'&&(flow.error||(flow.data&&!flow.data.available)))setActiveTab('result');
+ },[flow.error,flow.data?.available,activeTab]);
 
  if(summary.error)return <div className="empty" role="alert">{t('Матч недоступен','Game unavailable')}: {summary.error}</div>;
  if(!g)return <p role="status">{t('Загрузка…','Loading…')}</p>;
@@ -67,12 +73,14 @@ export function Game({league,season,gameId}:{league:string;season:string;gameId:
   ?t('Game Flow сейчас не удалось загрузить. Результат матча остаётся доступен.','Game Flow could not be loaded. The game result is still available.')
   :isEuroLeague&&!g.has_game_flow_v2
    ?t('Game Flow V2 не опубликован для этого матча.','Game Flow V2 is not published for this game.')
+   :league==='acb-liga'&&g.publication_status==='PUBLISHED_PARTIAL'
+    ?t('Game Flow V2 опубликован частично (PUBLISHED_PARTIAL). API пока не открывает этот раздел для ACB.','Game Flow V2 is partially published (PUBLISHED_PARTIAL). The API does not expose it for ACB yet.')
    :league==='acb-liga'&&g.has_game_flow_v2
     ?t('Game Flow V2 опубликован, но API пока не открывает этот раздел для ACB.','Game Flow V2 is published, but the API does not expose it for ACB yet.')
     :league==='acb-liga'
      ?t('Game Flow V2 не опубликован для этого матча.','Game Flow V2 is not published for this game.')
      :!isEuroLeague
-      ?t('Аналитические разделы для этой лиги пока недоступны.','Analytics sections are not available for this league yet.')
+      ?t('Game Flow для этой лиги пока не подключён. Остальные аналитические разделы независимы.','Game Flow is not connected for this league yet. Other analytics sections are independent.')
       :null;
 
  return <>
@@ -84,22 +92,29 @@ export function Game({league,season,gameId}:{league:string;season:string;gameId:
    </div>
    <div className="per100-score">
     <b>{g.home_score??'—'} : {g.away_score??'—'}</b>
-    {g.score_basis&&<div className="small">{g.score_basis}</div>}
+    {g.score_basis&&g.home_score!=null&&g.away_score!=null&&<div className="small">{g.score_basis}</div>}
    </div>
   </div>
-  {quarterKeys.length>0&&<div className="pillbar">{quarterKeys.map(q=><span className="tag" key={q}>{Number(q)>4?`OT${Number(q)-4}`:`Q${q}`} · {g.team_home_q?.[q]??'—'}:{g.team_away_q?.[q]??'—'}</span>)}</div>}
+  {quarterKeys.length>0&&<div className="pillbar">{quarterKeys.map(q=><span className="tag" key={q}>{quarterLabel(q)} · {g.team_home_q?.[q]??'—'}:{g.team_away_q?.[q]??'—'}</span>)}</div>}
+  <MarketHero read={markets}/>
+  <PregameProfiles base={base} gameId={gameId} window={profileWindow} side={profileSide} onWindow={setProfileWindow} onSide={setProfileSide} onState={setProfileStatus}/>
 
   <div className="tabline" role="tablist" aria-label={t('Раздел матча','Game sections')}>
-   <button role="tab" aria-selected={activeTab==='result'} className={activeTab==='result'?'active':''} onClick={()=>setActiveTab('result')}>{t('Обзор / результат','Overview / Result')}</button>
+   {(['lines','form','players','signals','recommendations','result','meta'] as const).map((tab,index)=><button key={tab} role="tab" aria-selected={activeTab===tab} className={activeTab===tab?'active':''} onClick={()=>setActiveTab(tab)}>{['Line Markets','Team Form','Players','Signals','Recommendations','Result','Meta'][index]}</button>)}
    {canShowFlowTab&&<button role="tab" aria-selected={activeTab==='flow'} className={activeTab==='flow'?'active':''} onClick={()=>setActiveTab('flow')}>Game Flow</button>}
   </div>
 
-  {activeTab==='result'&&<section className="panel section" data-testid="game-overview">
-   <div className="panel-head"><div><span className="eyebrow">{leagueName} · {seasonName}</span><h2>{t('Обзор / результат','Overview / Result')}</h2></div><span className={`tag ${status==='finished'?'green':status==='scheduled'?'gold':''}`}>{status}</span></div>
+  {activeTab==='lines'&&<LineMarketsSection markets={markets} models={models}/>}
+  {activeTab==='form'&&<TeamFormSection base={base} league={league} season={season}/>}
+  {activeTab==='players'&&<PlayersSection base={base} window={profileWindow} side={profileSide} finished={status==='finished'}/>}
+  {activeTab==='signals'&&<SignalsSection base={base}/>}
+  {activeTab==='recommendations'&&<SignalsSection base={base} recommendations/>}
+  {activeTab==='meta'&&<MetaSection base={base} markets={markets} models={models} profileStatus={profileStatus}/>}
+  {activeTab==='result'&&<ResultSection base={base}>
    <p>{homeName} — {awayName} · {g.home_score??'—'} : {g.away_score??'—'}</p>
-   {quarterKeys.length>0&&<p className="small">{quarterKeys.map(q=>`${Number(q)>4?`OT${Number(q)-4}`:`Q${q}`} ${g.team_home_q?.[q]??'—'}:${g.team_away_q?.[q]??'—'}`).join(' · ')}</p>}
+   {quarterKeys.length>0&&<p className="small">{quarterKeys.map(q=>`${quarterLabel(q)} ${g.team_home_q?.[q]??'—'}:${g.team_away_q?.[q]??'—'}`).join(' · ')}</p>}
    {analyticsNote&&<div className="empty" role="status" data-testid="analytics-availability">{analyticsNote}</div>}
-  </section>}
+  </ResultSection>}
 
   {activeTab==='flow'&&canShowFlowTab&&<section className="section">
    <div className="section-head"><div><span className="eyebrow">Canonical PBP · Published V2</span><h2>Game Flow</h2><p>{t('Отдельные основания: время события, завершение владения, пересечение интервала.','Separate bases: event time, possession endpoint, interval overlap.')}</p></div><div className="pillbar">{[[120,'2:00'],[200,'3:20'],[300,'5:00']].map(([v,label])=><button key={v} className={window===v?'active':''} onClick={()=>{setWindow(Number(v));setSelected(null)}}>{label}</button>)}</div></div>
@@ -112,6 +127,5 @@ export function Game({league,season,gameId}:{league:string;season:string;gameId:
     <p className="small">{t('Обновлено','Updated')}: {f.freshness.updated_at||t('время публикации не записано','publication timestamp not recorded')} · {f.source_fingerprint?.slice(0,16)}</p>
    </>}
   </section>}
-  {isEuroLeague&&g.home_team&&g.away_team&&<section className="section"><div className="section-head"><h2>{t('Команды до матча','Teams before tipoff')} #{gameId}</h2></div><div className="grid2"><Team league={league} season={season} team={g.home_team} gameId={gameId} compact/><Team league={league} season={season} team={g.away_team} gameId={gameId} compact/></div></section>}
  </>;
 }

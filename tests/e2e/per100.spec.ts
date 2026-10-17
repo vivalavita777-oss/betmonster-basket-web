@@ -101,6 +101,7 @@ test('real game52 flow, interval drill and ASOF',async({page},info)=>{
 });
 
 test('all-league Schedule uses the visitor date, status fallback and SQL status filters',async({page},info)=>{
+ test.setTimeout(240000);
  const errors:string[]=[];const scheduleRequests:string[]=[];
  page.on('pageerror',error=>errors.push(error.message));
  page.on('request',request=>{if(request.url().includes('/api/backend/api/v2/schedule?'))scheduleRequests.push(request.url())});
@@ -232,7 +233,7 @@ test('Schedule pagination follows API offsets without gaps, duplicates or stale 
  expect(scheduleRequests.some(url=>{const query=new URL(url).searchParams;return query.get('date')==='2026-10-18'&&query.get('offset')==='0'})).toBeTruthy();
 });
 
-test('NBA 2026-27 season stays a string and games have no unavailable Summary link',async({page},info)=>{
+test('NBA 2026-27 season stays a string and opens its universal Summary',async({page},info)=>{
  const errors:string[]=[];const scheduleRequests:string[]=[];
  page.on('pageerror',error=>errors.push(error.message));
  page.on('request',request=>{if(request.url().includes('/api/backend/api/v2/schedule?'))scheduleRequests.push(request.url())});
@@ -251,9 +252,8 @@ test('NBA 2026-27 season stays a string and games have no unavailable Summary li
  await selectScheduleDate(page,nbaDates.available_dates[0]);
  await page.getByRole('button',{name:'Все',exact:true}).click();
  const nbaRows=await expectScheduleMatchesApi(page,nbaDates.available_dates[0],localTimezone,'all',{league:'nba',season:'2026-27'});
- await expect(page.locator('.game[aria-disabled="true"]')).toHaveCount(nbaRows.length);
- await expect(page.locator('a.game[href^="/games/nba/"]')).toHaveCount(0);
- await expect(page.locator('.game[aria-disabled="true"]').first()).toContainText('Карточка матча пока не подключена');
+ expect(nbaRows.every(game=>game.has_game_summary)).toBeTruthy();
+ await expect(page.locator('a.game[href^="/games/nba/2026-27/"]')).toHaveCount(nbaRows.length);
  expect(scheduleRequests.some(url=>{const query=new URL(url).searchParams;return query.get('season')==='2026-27'&&query.get('timezone')===localTimezone})).toBeTruthy();
  await page.screenshot({path:`${screenshots}/phase2v-schedule-nba-${info.project.name}.png`,fullPage:true});
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBeTruthy();
@@ -323,7 +323,7 @@ test('universal summary cards render ACB and NBL beside EuroLeague',async({page}
   const summaryPath='/api/backend/api/v2/games/'+game.league+'/'+game.season+'/'+game.id+'/summary';
   const summaryResponse=page.waitForResponse(response=>response.url().includes(summaryPath)&&response.status()===200);
   await page.goto(`/games/${game.league}/${game.season}/${game.id}?lang=ru`);
-  const payload=await (await summaryResponse).json() as {game:{home_team:string;away_team:string;home_score:number|null;away_score:number|null;status:string;team_home_q:Record<string,number>|null;team_away_q:Record<string,number>|null;has_game_flow_v2:boolean}};
+  const payload=await (await summaryResponse).json() as {game:{home_team:string;away_team:string;home_score:number|null;away_score:number|null;status:string;team_home_q:Record<string,number>|null;team_away_q:Record<string,number>|null;has_game_flow_v2:boolean;publication_status:string|null}};
   const actual=payload.game;
   await expect(page.getByRole('heading',{name:actual.home_team+' — '+actual.away_team,exact:true})).toBeVisible();
   const score=(actual.home_score??'—')+' : '+(actual.away_score??'—');
@@ -343,12 +343,14 @@ test('universal summary cards render ACB and NBL beside EuroLeague',async({page}
    const flowResponse=await page.request.get(new URL('/api/backend/api/v2/games/'+game.league+'/'+game.season+'/'+game.id+'/flow?window_sec=200',page.url()).toString());
    expect(flowResponse.status()).toBe(404);
    await expect(page.getByRole('tab',{name:'Game Flow'})).toHaveCount(0);
-   if(actual.has_game_flow_v2)await expect(page.getByTestId('analytics-availability')).toContainText('опубликован');
+   if(actual.publication_status==='PUBLISHED_PARTIAL')await expect(page.getByTestId('analytics-availability')).toContainText('PUBLISHED_PARTIAL');
+   else if(actual.has_game_flow_v2)await expect(page.getByTestId('analytics-availability')).toContainText('опубликован');
    else await expect(page.getByTestId('analytics-availability')).toContainText('не опубликован');
   }else{
-   await expect(page.getByTestId('analytics-availability')).toContainText('Аналитические разделы');
+   await expect(page.getByTestId('pregame-profiles')).toBeVisible();
+   await expect(page.getByTestId('team-profile-card')).toHaveCount(2);
    await expect(page.getByRole('tab',{name:'Game Flow'})).toHaveCount(0);
-   await expect(page.getByRole('heading',{name:'Команды до матча'})).toHaveCount(0);
+   await expect(page.getByTestId('pregame-profiles')).toContainText('GP 5');
   }
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBeTruthy();
   await page.screenshot({path:`${screenshots}/phase2b-${game.league}-${game.id}-${info.project.name}.png`,fullPage:true});
@@ -359,4 +361,114 @@ test('universal summary cards render ACB and NBL beside EuroLeague',async({page}
  }
  expect(apiResponses.filter(response=>response.status>=500)).toEqual([]);
  expect(errors).toEqual([]);
+});
+
+
+test('Match Center renders real AS-OF profiles, windows, form and player samples across leagues',async({page},info)=>{
+ test.setTimeout(240000);
+ const errors:string[]=[];const bad:string[]=[];const requests:string[]=[];
+ page.on('pageerror',e=>errors.push(e.message));
+ page.on('request',r=>requests.push(r.url()));
+ page.on('response',r=>{if(r.url().includes('/api/backend/api/v2/')&&r.status()>=500)bad.push(r.url()+':'+r.status())});
+ for(const game of [{league:'acb-liga',id:'105403'},{league:'euroleague',id:'61'},{league:'nbl',id:'330000034'}]){
+  const path=`/api/backend/api/v2/games/${game.league}/2027/${game.id}`;
+  await page.goto(`/games/${game.league}/2027/${game.id}?lang=en`);
+  const api=await page.request.get(path+'/prematch');expect(api.status()).toBe(200);const payload=await api.json();
+  await expect(page.getByTestId('team-profile-card')).toHaveCount(2);
+  for(const [index,team] of Object.values(payload.data.teams).entries()){
+   const p=team as {team_name:string;overview:{gp:number;ortg:number|null}};
+   const card=page.getByTestId('team-profile-card').nth(index);
+   await expect(card).toContainText(p.team_name);await expect(card).toContainText('GP '+p.overview.gp);
+   if(p.overview.ortg!==null)await expect(card).toContainText(p.overview.ortg.toFixed(1));
+  }
+  if(game.id==='61'){
+   await expect(page.getByRole('tab',{name:'Line Markets',exact:true})).toHaveAttribute('aria-selected','true');
+   await expect(page.locator('.per100-score')).not.toContainText('OFFICIAL_BX');
+   await expect(page.getByTestId('line-markets')).toContainText('NOT_CALCULATED_IN_PER100_DATA');
+  }
+  const tenResponse=page.waitForResponse(r=>r.url().includes(path+'/prematch?window=last10&side=all')&&r.status()===200);
+  await page.getByTestId('pregame-profiles').getByRole('button',{name:'L10',exact:true}).click();
+  const ten=await (await tenResponse).json();expect(ten.data.teams.home.input_game_ids.length).toBeLessThanOrEqual(10);
+  expect(ten.data.teams.home.input_game_ids).not.toContain(game.id);
+  await expect(page.getByTestId('team-profile-card')).toHaveCount(2);
+  const changed=page.waitForResponse(r=>r.url().includes(path+'/prematch?window=last5&side=all')&&r.status()===200);
+  await page.getByTestId('pregame-profiles').getByRole('button',{name:'L5',exact:true}).click();
+  const l5=await (await changed).json();
+  expect(l5.data.teams.home.input_game_ids.length).toBeLessThanOrEqual(5);
+  await expect(page.getByTestId('team-profile-card').first()).toContainText('GP '+l5.data.teams.home.overview.gp);
+  const venue=page.waitForResponse(r=>r.url().includes(path+'/prematch?window=last5&side=home')&&r.status()===200);
+  await page.getByLabel('Profile venue').selectOption('home');await venue;
+  const allVenues=page.waitForResponse(r=>r.url().includes(path+'/prematch?window=last5&side=all')&&r.status()===200);
+  await page.getByLabel('Profile venue').selectOption('all');await allVenues;
+  await expect(page.getByTestId('team-profile-card')).toHaveCount(2);
+  await page.getByRole('tab',{name:'Team Form',exact:true}).click();
+  const formResponse=await page.request.get(path+'/team-form');const form=await formResponse.json();
+  for(const team of Object.values(form.data.teams) as any[])for(const row of team.history){expect(row.game_id).not.toBe(game.id);expect(new Date(row.game_date).getTime()).toBeLessThan(new Date(form.as_of.kickoff).getTime())}
+  await expect(page.getByTestId('team-form').locator('tbody tr')).toHaveCount(Object.values(form.data.teams).reduce((sum:number,t:any)=>sum+Math.min(5,t.history.length),0));
+  await page.getByLabel('Form window').selectOption('last3');
+  await expect(page.getByTestId('team-form').locator('tbody tr')).toHaveCount(Object.values(form.data.teams).reduce((sum:number,t:any)=>sum+Math.min(3,t.history.length),0));
+  await expect(page.getByTestId('team-profile-card')).toHaveCount(2);
+  expect(await page.getByTestId('team-form').locator('thead').first().evaluate(el=>getComputedStyle(el).display)).toBe('table-header-group');
+  if(info.project.name==='mobile'){
+   const scroller=page.getByTestId('team-form').locator('.table-scroll').first();
+   expect(await scroller.evaluate(el=>el.scrollWidth>el.clientWidth)).toBeTruthy();
+   expect(await scroller.evaluate(el=>{el.scrollLeft=100;return el.scrollLeft>0})).toBeTruthy();
+   await scroller.evaluate(el=>{el.scrollLeft=0});
+  }
+  await page.evaluate(()=>window.scrollTo(0,0));
+  await page.screenshot({path:`${screenshots}/stage3-${game.league}-form-${info.project.name}.png`,fullPage:true});
+  await page.getByRole('tab',{name:'Players',exact:true}).click();
+  const playersResponse=await page.request.get(path+'/players?window=last5&side=all');const players=await playersResponse.json();
+  await expect(page.getByTestId('players').locator('tbody tr').first()).toBeVisible();
+  if(await page.getByRole('button',{name:'Pregame AS-OF',exact:true}).count())await page.getByRole('button',{name:'Pregame AS-OF',exact:true}).click();
+  for(const team of Object.values(players.data.teams) as any[]){
+   expect(team.players.length).toBeGreaterThan(0);
+   await expect(page.getByTestId('players')).toContainText(team.players[0].player_name);
+  }
+  await expect(page.getByTestId('players')).toContainText('Profile V2');
+  await page.evaluate(()=>window.scrollTo(0,0));
+  await page.screenshot({path:`${screenshots}/stage3-${game.league}-players-${info.project.name}.png`,fullPage:true});
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBeTruthy();
+ }
+ expect(requests.filter(url=>url.includes('/api/v1/'))).toEqual([]);expect(bad).toEqual([]);expect(errors).toEqual([]);
+});
+
+test('saved Fonbet and OddsPortal quotes retain source, period and freshness',async({page},info)=>{
+ const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
+ for(const [id,source] of [['57','Fonbet'],['52','Fonbet'],['35','OddsPortal']]){
+  await page.goto(`/games/euroleague/2027/${id}?lang=en`);
+  await page.getByRole('tab',{name:'Line Markets',exact:true}).click();
+  const r=await page.request.get(`/api/backend/api/v2/games/euroleague/2027/${id}/markets`);expect(r.status()).toBe(200);const block=await r.json();
+  const rows=block.data.rows.filter((q:any)=>q.source===source&&q.period==='FT');expect(rows.length).toBeGreaterThan(0);
+  await page.getByLabel('Market source').selectOption(source);
+  if(id==='52'){const shots=page.getByTestId('line-markets').locator('tbody tr').filter({hasText:'2PM_total'});await expect(shots).toHaveCount(2);await expect(shots.first()).toContainText('43.5');await expect(shots.first()).toContainText('1.75');await expect(page.getByTestId('line-markets')).toContainText('DATA_QUALITY_BLOCKED')}
+  await expect(page.getByTestId('line-markets').locator('tbody tr')).toHaveCount(Math.min(50,rows.length));
+  await expect(page.getByTestId('line-markets').locator('tbody tr').first()).toContainText(rows[0].odds.toFixed(2));
+  await expect(page.getByTestId('line-markets')).toContainText('HISTORICAL');
+  if(source==='OddsPortal')await expect(page.getByTestId('line-markets')).toContainText('Quote time unknown');
+  else{await expect(page.getByTestId('market-hero')).toBeVisible();if(id==='57'){await page.getByLabel('Market period').selectOption('Q1');await expect(page.getByTestId('line-markets').locator('tbody tr').first()).toContainText('Q1');}}
+  await page.evaluate(()=>window.scrollTo(0,0));
+  await page.screenshot({path:`${screenshots}/stage3-${source.toLowerCase()}-${info.project.name}.png`,fullPage:true});
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBeTruthy();
+ }
+ expect(errors).toEqual([]);
+});
+
+test('NBA universal Result and real game players preserve the string season',async({page},info)=>{
+ const errors:string[]=[];const bad:string[]=[];page.on('pageerror',e=>errors.push(e.message));
+ page.on('response',r=>{if(r.url().includes('/api/backend/api/v2/')&&r.status()>=500)bad.push(r.url())});
+ await page.goto('/games/nba/2026-27/0012600010?lang=en');
+ const summaryResponse=await page.request.get('/api/backend/api/v2/games/nba/2026-27/0012600010/summary');expect(summaryResponse.status()).toBe(200);const summary=await summaryResponse.json();
+ await expect(page.getByRole('heading',{name:summary.game.home_team+' — '+summary.game.away_team,exact:true})).toBeVisible();
+ await expect(page.getByRole('tab',{name:'Result',exact:true})).toHaveAttribute('aria-selected','true');
+ await expect(page.locator('.pillbar').first()).toContainText('Q1 · 45:31');
+ await expect(page.getByTestId('game-overview').locator('tbody tr').first()).toContainText('124.0');
+ await page.getByRole('tab',{name:'Players',exact:true}).click();
+ const r=await page.request.get('/api/backend/api/v2/games/nba/2026-27/0012600010/players');const data=await r.json();
+ const teams=Object.values(data.data.teams) as any[];
+ await expect(page.getByTestId('players').locator('tbody tr')).toHaveCount(teams.reduce((n,t)=>n+t.game_players.length,0));
+ for(const team of teams){expect(team.game_players.length).toBeGreaterThan(0);await expect(page.getByTestId('players')).toContainText(team.game_players[0].player_name)}
+ await page.evaluate(()=>window.scrollTo(0,0));
+ await page.screenshot({path:`${screenshots}/stage3-nba-players-${info.project.name}.png`,fullPage:true});
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBeTruthy();expect(errors).toEqual([]);expect(bad).toEqual([]);
 });

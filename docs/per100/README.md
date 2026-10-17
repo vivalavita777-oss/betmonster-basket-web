@@ -1,5 +1,9 @@
 # PER100 first vertical
 
+Current universal Game implementation and source/AS-OF contract:
+[Stage 3 Match Center](MATCH_CENTER_STAGE3.md). Local acceptance uses PER100
+8001/3100; the historical 8010/3000 Basket Monster processes are separate.
+
 Source design: supplied `C:/Users/Administrator/Downloads/PER100_interactive_website_concept.html`.
 The original HTML and its SHA256 are retained. `scripts/import-per100-concept.cjs` extracts
 the original CSS, RU/EN copy and home HTML without inventing a new visual design.
