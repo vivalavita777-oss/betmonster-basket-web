@@ -73,3 +73,43 @@ test('game45 OT and opponent-scoring quality, game9 boundary',async({page})=>{
  await page.getByTestId('drill-down').getByRole('button',{name:'PBP Events',exact:true}).click();
  await expect(page.getByTestId('drill-down').getByText('1989s',{exact:true}).first()).toBeVisible({timeout:30000});
 });
+
+test('universal summary cards render ACB and NBL beside EuroLeague',async({page},info)=>{
+ const errors:string[]=[];const apiResponses:{url:string;status:number}[]=[];
+ page.on('pageerror',e=>errors.push(e.message));
+ page.on('response',r=>{if(r.url().includes('/api/backend/api/v2/'))apiResponses.push({url:r.url(),status:r.status()})});
+ const games=[
+  {league:'euroleague',season:'2027',id:'57',home:'Zalgiris',away:'Anadolu Efes',score:'70 : 85',status:'finished',quarters:['Q1 · 12:21'],flow:'available'},
+  {league:'acb-liga',season:'2027',id:'105375',home:'Bilbao',away:'Manresa',score:'107 : 92',status:'finished',quarters:['Q1 · 19:18'],flow:'api-unavailable'},
+  {league:'acb-liga',season:'2027',id:'105382',home:'Valencia',away:'Forca Lleida',score:'100 : 105',status:'finished',quarters:['Q1 · 20:26'],flow:'unpublished'},
+  {league:'nbl',season:'2027',id:'330000034',home:'Sydney Kings',away:'Perth Wildcats',score:'— : —',status:'scheduled',quarters:[],flow:'no-analytics'},
+ ];
+ for(const game of games){
+  await page.goto(`/games/${game.league}/${game.season}/${game.id}?lang=ru`);
+  await expect(page.getByRole('heading',{name:`${game.home} — ${game.away}`,exact:true})).toBeVisible();
+  await expect(page.locator('.per100-score b')).toHaveText(game.score);
+  await expect(page.locator('.header')).toContainText(game.status);
+  for(const quarter of game.quarters)await expect(page.locator('.pillbar').first()).toContainText(quarter);
+  if(game.flow==='available'){
+   await expect(page.getByRole('tab',{name:'Game Flow'})).toHaveAttribute('aria-selected','true');
+   await expect(page.getByRole('button',{name:'Q1:0-200',exact:true})).toBeVisible({timeout:30000});
+   await expect(page.getByText('Загрузка…',{exact:true})).toHaveCount(0,{timeout:30000});
+  }else if(game.flow==='api-unavailable'){
+   await expect(page.getByTestId('analytics-availability')).toContainText('опубликован');
+   await expect(page.getByRole('tab',{name:'Game Flow'})).toHaveCount(0);
+  }else if(game.flow==='unpublished'){
+   await expect(page.getByTestId('analytics-availability')).toContainText('не опубликован');
+   await expect(page.getByRole('tab',{name:'Game Flow'})).toHaveCount(0);
+  }else{
+   await expect(page.getByTestId('analytics-availability')).toContainText('Аналитические разделы');
+   await expect(page.getByRole('tab',{name:'Game Flow'})).toHaveCount(0);
+   await expect(page.getByRole('heading',{name:'Команды до матча'})).toHaveCount(0);
+  }
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBeTruthy();
+  await page.screenshot({path:`${screenshots}/phase2b-${game.league}-${game.id}-${info.project.name}.png`,fullPage:true});
+ }
+ const summaryResponses=apiResponses.filter(r=>r.url.includes('/summary'));
+ expect(summaryResponses).toHaveLength(games.length);
+ expect(summaryResponses.every(r=>r.status===200)).toBeTruthy();
+ expect(errors).toEqual([]);
+});
