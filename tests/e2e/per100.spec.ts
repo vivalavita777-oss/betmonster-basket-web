@@ -221,7 +221,7 @@ test('Schedule links open EuroLeague, ACB and NBL summaries',async({page},info)=
   if(match.date==='2026-09-26')await page.screenshot({path:`${screenshots}/phase2v-schedule-acb-${info.project.name}.png`,fullPage:true});
   await card.click();
   await expect(page).toHaveURL(new RegExp(match.href.replaceAll('/','\\/')));
-  await expect(page.getByRole('heading',{name:match.home,exact:true})).toBeVisible();
+  for(const name of match.home.split(' — '))await expect(page.locator('h1.mc-game-title')).toContainText(name);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBeTruthy();
  }
  expect(errors).toEqual([]);
@@ -360,7 +360,7 @@ test('universal summary cards render ACB and NBL beside EuroLeague',async({page}
   await page.goto(`/games/${game.league}/${game.season}/${game.id}?lang=ru`);
   const payload=await (await summaryResponse).json() as {game:{home_team:string;away_team:string;home_score:number|null;away_score:number|null;status:string;team_home_q:Record<string,number>|null;team_away_q:Record<string,number>|null;has_game_flow_v2:boolean;publication_status:string|null}};
   const actual=payload.game;
-  await expect(page.getByRole('heading',{name:actual.home_team+' — '+actual.away_team,exact:true})).toBeVisible();
+  for(const name of [actual.home_team,actual.away_team])await expect(page.locator('h1.mc-game-title')).toContainText(name);
   const score=(actual.home_score??'—')+' : '+(actual.away_score??'—');
   await expect(page.locator('.per100-score b')).toHaveText(game.expectedScore||score);
   await expect(page.locator('.header')).toContainText(actual.status);
@@ -371,21 +371,21 @@ test('universal summary cards render ACB and NBL beside EuroLeague',async({page}
   }
   if(game.kind==='euroleague'){
    expect(actual.has_game_flow_v2).toBeTruthy();
-   await expect(page.getByRole('tab',{name:'Game Flow'})).toHaveAttribute('aria-selected','true');
+   await expect(page.getByRole('tab',{name:'Ход матча',exact:true})).toHaveAttribute('aria-selected','true');
    await expect(page.getByRole('button',{name:'Q1:0-200',exact:true})).toBeVisible({timeout:30000});
    await expect(page.getByText('Загрузка…',{exact:true})).toHaveCount(0,{timeout:30000});
   }else if(game.kind==='acb'){
    const flowResponse=await page.request.get(new URL('/api/backend/api/v2/games/'+game.league+'/'+game.season+'/'+game.id+'/flow?window_sec=200',page.url()).toString());
    expect(flowResponse.status()).toBe(404);
-   await expect(page.getByRole('tab',{name:'Game Flow'})).toHaveCount(0);
+   await expect(page.getByRole('tab',{name:/^(Game Flow|Ход матча)$/})).toHaveCount(0);
    if(actual.publication_status==='PUBLISHED_PARTIAL')await expect(page.getByTestId('analytics-availability')).toContainText('PUBLISHED_PARTIAL');
    else if(actual.has_game_flow_v2)await expect(page.getByTestId('analytics-availability')).toContainText('опубликован');
    else await expect(page.getByTestId('analytics-availability')).toContainText('не опубликован');
   }else{
-   await expect(page.getByTestId('pregame-profiles')).toBeVisible();
-   await expect(page.getByTestId('team-profile-card')).toHaveCount(2);
-   await expect(page.getByRole('tab',{name:'Game Flow'})).toHaveCount(0);
-   await expect(page.getByTestId('pregame-profiles')).toContainText('GP 5');
+   await expect(page.getByRole('tab',{name:/^(Game Flow|Ход матча)$/})).toHaveCount(0);
+   await page.getByRole('tab',{name:'Форма команд',exact:true}).click();
+   await expect(page.getByTestId('team-form-home').locator('.mc-kpi-table')).toBeVisible();
+   await expect(page.getByTestId('team-form-away').locator('.mc-kpi-table')).toBeVisible();
   }
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBeTruthy();
   await page.screenshot({path:`${screenshots}/phase2b-${game.league}-${game.id}-${info.project.name}.png`,fullPage:true});
