@@ -561,6 +561,26 @@ test('local metrics: Players V4 exposes real ON OFF rates with quality',async({p
  expect(errors).toEqual([]);expect(failures).toEqual([]);
 });
 
+test('live schedule uses the explicit persisted lifecycle and preserves missing scores',async({page},info)=>{
+ const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
+ const response=await page.request.get('/api/backend/api/v2/schedule?date=2026-10-25&timezone=Europe%2FMoscow&status=live');
+ expect(response.status()).toBe(200);const api=await response.json();
+ expect(api.items.every((g:{status:string})=>g.status==='live')).toBe(true);
+ await page.goto('/schedule?lang=ru');
+ await page.locator('select[aria-label="Date"]').selectOption('2026-10-25');
+ await page.getByRole('button',{name:'Live',exact:true}).click();
+ if(api.items.length){
+  for(const game of api.items){
+   const card=page.locator(`a.game[href="/games/${game.league_slug}/${game.season}/${game.game_id}"]`);
+   await expect(card.locator('.tag')).toHaveText('live',{timeout:30000});
+   if(game.home_score==null)await expect(card.locator('.score').first()).toHaveText('—');
+  }
+ }else await expect(page.locator('.game')).toHaveCount(0);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await page.screenshot({path:`${screenshots}/live-schedule-${info.project.name}.png`,fullPage:true});
+ expect(errors).toEqual([]);
+});
+
 for(const [league,game] of [['acb-liga','105405'],['euroleague','52'],['nbl','330000034'],['nba','0022600104']]){
  test(`historical segments ${league} use real ASOF aggregates`,async({page},info)=>{
   const errors:string[]=[];const failures:string[]=[];
@@ -568,9 +588,9 @@ for(const [league,game] of [['acb-liga','105405'],['euroleague','52'],['nbl','33
   page.on('response',r=>{if(r.url().includes('/api/backend/api/v2/')&&r.status()>=500)failures.push(`${r.status()} ${r.url()}`)});
   await page.goto(`/games/${league}/2027/${game}?lang=ru`);
   await page.getByRole('tab',{name:'Отрезки',exact:true}).click();
-  const root=page.getByTestId('historical-segments');
+  const wrapper=page.getByTestId('historical-segments');const root=page.getByTestId('segments-home');const away=page.getByTestId('segments-away');
   await expect(root.locator('.segCards .segCard').first()).toBeVisible({timeout:30000});
-  const rootBox=await root.boundingBox();
+  const rootBox=await wrapper.boundingBox();
   expect(rootBox!.x).toBeGreaterThanOrEqual(0);
   expect(rootBox!.x+rootBox!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
   if(info.project.name==='chromium'&&page.viewportSize()!.width>=1400)expect(rootBox!.width).toBeCloseTo(page.viewportSize()!.width-48,0);
@@ -609,10 +629,10 @@ for(const [league,game] of [['acb-liga','105405'],['euroleague','52'],['nbl','33
   await expect(root.locator('.segCard')).toHaveCount(4);
   if(league==='acb-liga'){await page.evaluate(()=>scrollTo(0,0));await page.screenshot({path:`${screenshots}/segments-acb-${info.project.name}.png`,fullPage:true})}
   const summary=await (await page.request.get(`/api/backend/api/v2/games/${league}/2027/${game}/summary`)).json();
-  await root.getByRole('button',{name:summary.game.away_team,exact:true}).click();
-  await expect(root.locator('.segLead').filter({hasText:`${summary.game.away_team} · AS-OF`})).toBeVisible({timeout:30000});
-  await root.getByRole('button',{name:'2:00',exact:true}).click();
-  await expect.poll(async()=>root.locator('.segCard').count(),{timeout:30000}).toBe(league==='nba'?24:20);
+  await expect(away.locator('.segLead').filter({hasText:`${summary.game.away_team} · AS-OF`})).toBeVisible({timeout:30000});
+  await away.getByRole('button',{name:'2:00',exact:true}).click();
+  await expect.poll(async()=>away.locator('.segCard').count(),{timeout:30000}).toBe(league==='nba'?24:20);
+  await expect(root.locator('.segCard')).toHaveCount(4);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   expect(errors).toEqual([]);expect(failures).toEqual([]);
  });
@@ -625,9 +645,11 @@ test('historical segments filters use saved window and venue cohorts',async({pag
  page.on('response',r=>{if(r.url().includes('/api/backend/api/v2/')&&r.status()>=500)failures.push(`${r.status()} ${r.url()}`)});
  await page.goto('/games/euroleague/2027/75?lang=ru');
  await page.getByRole('tab',{name:'Отрезки',exact:true}).click();
- const root=page.getByTestId('historical-segments');
+ const wrapper=page.getByTestId('historical-segments');const root=page.getByTestId('segments-home');const away=page.getByTestId('segments-away');
  await expect(root.locator('.segCard').first()).toBeVisible({timeout:30000});
  const tableToggle=root.getByText('Все метрики по отрезкам · таблица',{exact:true});await tableToggle.click();
+ const initialAway=await away.getByTestId('segments-sample').textContent();
+ const awayRequests:string[]=[];page.on('request',r=>{if(r.url().includes('/segments?team_side=away'))awayRequests.push(r.url())});
  const cohorts:Record<string,string[]>={};
  for(const [window,label] of [['season','Season'],['last5','L5'],['last10','L10']]){
   await root.getByRole('group',{name:'Segments window',exact:true}).getByRole('button',{name:label,exact:true}).click();
@@ -653,6 +675,15 @@ test('historical segments filters use saved window and venue cohorts',async({pag
  await root.getByRole('group',{name:'Segments window',exact:true}).getByRole('button',{name:'L5',exact:true}).click();
  await root.getByRole('group',{name:'Segments venue',exact:true}).getByRole('button',{name:'Overall',exact:true}).click();
  await expect(root.getByTestId('segments-sample')).toContainText('L5 · Overall · N=5');
+ await expect(away.getByTestId('segments-sample')).toHaveText(initialAway!);
+ expect(awayRequests).toEqual([]);
+ await away.getByRole('group',{name:'Segments window',exact:true}).getByRole('button',{name:'L10',exact:true}).click();
+ await away.getByRole('group',{name:'Segments venue',exact:true}).getByRole('button',{name:'Away',exact:true}).click();
+ await expect(away.getByTestId('segments-sample')).toContainText('L10 · Away',{timeout:30000});
+ await expect(root.getByTestId('segments-sample')).toContainText('L5 · Overall · N=5');
+ const homeBox=await root.boundingBox(),awayBox=await away.boundingBox();
+ if(info.project.name==='chromium'){expect(homeBox!.x).toBeLessThan(awayBox!.x);expect(Math.abs(homeBox!.y-awayBox!.y)).toBeLessThan(2)}
+ else expect(homeBox!.y).toBeLessThan(awayBox!.y);
  await page.evaluate(()=>scrollTo(0,0));
  await page.screenshot({path:`${screenshots}/segments-filters-${info.project.name}.png`,fullPage:true});
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);

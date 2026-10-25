@@ -65,7 +65,15 @@ function segmentRegulation(rows:HistoricalSegment[],side:'for'|'against',metric:
 }
 
 export function SegmentsSection({base,home,away}:{base:string;home:string;away:string}){
- const {t}=useLocale();const [teamSide,setTeamSide]=useState<'home'|'away'>('home');
+ const {t}=useLocale();
+ return <section className="panel segRoot" data-testid="historical-segments">
+  <div className="segTop"><div><h2>{t('Отрезки · PBP','Segments · PBP')}</h2><div className="segLead">{t('Обе команды до начала матча. Выборка и площадка настраиваются отдельно для каждой команды.','Both teams before tipoff. Set the window and venue independently for each team.')}</div></div></div>
+  <div className="segTeams"><TeamSegments key={base+':home'} base={base} teamSide="home" teamName={home}/><TeamSegments key={base+':away'} base={base} teamSide="away" teamName={away}/></div>
+ </section>;
+}
+
+function TeamSegments({base,teamSide,teamName}:{base:string;teamSide:'home'|'away';teamName:string}){
+ const {t}=useLocale();
  const [width,setWidth]=useState('300');const [period,setPeriod]=useState('all');
  const [window,setWindow]=useState('season');const [venue,setVenue]=useState('all');
  const [metric,setMetric]=useState('points');const [selected,setSelected]=useState<string|null>(null);
@@ -79,11 +87,11 @@ export function SegmentsSection({base,home,away}:{base:string;home:string;away:s
  const metricTooltip=(m:HistoricalSegmentMetric|undefined,side:string)=>`${side} · ${segmentTip(m)}${m?.numerator!=null?`\n${t('Сумма','Sum')}: ${value(m.numerator,2)}`:''}${m?.denominator!=null?` · ${m.basis==='POSSESSION_END'?t('Владений','Possessions'):t('Знаменатель','Denominator')}: ${value(m.denominator,0)}`:''}${m?.observations!=null?`\n${t('Владений с известной длительностью','Possessions with known duration')}: ${value(m.observations,0)}`:''}`;
  const metricPair=(r:HistoricalSegment,key:string,precision=1)=><td key={key}>{(['for','against'] as const).map((s,index)=><Fragment key={s}>{index>0?' / ':''}<span tabIndex={0} title={metricTooltip(r[s].display[key],s==='for'?'Team':'Opp')}>{value(r[s].display[key]?.value,precision)}</span></Fragment>)}</td>;
  const choices=(options:Array<[string,string]>,current:string,change:(v:string)=>void,label?:string)=> <div className="segButtonGroup" role="group" aria-label={label}>{options.map(([v,label])=><button type="button" key={v} className={'segChoice'+(current===v?' isActive':'')} aria-pressed={current===v} onClick={()=>change(v)}>{label}</button>)}</div>;
- return <section className="panel segRoot" data-testid="historical-segments">
-  <div className="segTop"><div><h2>{t('Отрезки · PBP','Segments · PBP')}</h2><div className="segLead">{t('Профиль предыдущих игр команды до начала этого матча. Очки за игру, результативность владений и реализация бросков.','Team history before this game. Points per game, possession efficiency and shot accuracy.')}</div></div></div>
+ return <section className="segTeam" data-testid={`segments-${teamSide}`} aria-label={teamName}>
+  <div className="segTeamHeading"><h3>{teamName}</h3><span>{teamSide==='home'?'Home':'Away'}</span></div>
   <div className="segControls">
-   <div className="segControlLine"><span className="segLabel">{t('Команда','Team')}</span>{choices([['home',home],['away',away]],teamSide,v=>{setTeamSide(v as 'home'|'away');setPeriod('all');setSelected(null)})}</div>
-   <div className="segControlLine"><span className="segLabel">{t('Выборка','Sample')}</span>{choices(Object.entries(windowLabels),window,v=>{setWindow(v);setPeriod('all');setSelected(null)},'Segments window')}<span className="segVenueLabel">{t('Площадка','Venue')}</span>{choices(Object.entries(venueLabels),venue,v=>{setVenue(v);setPeriod('all');setSelected(null)},'Segments venue')}</div>
+   <div className="segControlLine"><span className="segLabel">{t('Выборка','Sample')}</span>{choices(Object.entries(windowLabels),window,v=>{setWindow(v);setPeriod('all');setSelected(null)},'Segments window')}</div>
+   <div className="segControlLine"><span className="segLabel">{t('Площадка','Venue')}</span>{choices(Object.entries(venueLabels),venue,v=>{setVenue(v);setPeriod('all');setSelected(null)},'Segments venue')}</div>
    <div className="segControlLine"><span className="segLabel">{t('Размер отрезка','Segment size')}</span>{choices([['quarter',t('Четверть','Quarter')],['300','5:00'],['200','3:20'],['120','2:00']],width,v=>{setWidth(v);setSelected(null)})}</div>
    <div className="segControlLine"><span className="segLabel">{t('Период','Period')}</span>{choices([['all',t('Все Q1–Q4','All Q1–Q4')],...(read.data?.data.periods||[]).map(p=>[p,p] as [string,string])],period,v=>{setPeriod(v);setSelected(null)})}</div>
    <div className="segControlLine"><span className="segLabel">{t('Показатель','Metric')}</span>{choices(Object.entries(labels),metric,setMetric)}</div>

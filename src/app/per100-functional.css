@@ -174,3 +174,19 @@
 .per100 .segRoot .segExplanation{font-size:13px}
 .per100 .segRoot .segQuality{font-size:12px}
 @media(max-width:500px){.per100 .segVenueLabel{display:block;margin:10px 0 6px}.per100 .segRoot .segStat .num{font-size:23px}.per100 .segRoot .segSectionBar{flex-wrap:wrap}}
+
+/* Independent team cohorts, displayed side by side on desktop. */
+.per100 .segTeams{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;align-items:start}
+.per100 .segTeam{min-width:0;border:1px solid #2b425f;border-radius:11px;padding:14px;background:#0a1829}
+.per100 .segTeamHeading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
+.per100 .segTeamHeading h3{font-size:21px;margin:0}
+.per100 .segTeamHeading>span{font-size:13px;color:#97abc2}
+.per100 .segTeam .segControlLine{gap:7px}
+.per100 .segTeam .segLabel{min-width:95px}
+.per100 .segTeam .segVenueLabel{margin-left:0}
+.per100 .segTeam .segStats,.per100 .segTeam .segCards,.per100 .segTeam .segDetailGrid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.per100 .segTeam .segSectionBar{flex-wrap:wrap}
+.per100 .segTeam .segMetricsTable{min-width:1100px}
+@media(max-width:1000px){.per100 .segTeams{grid-template-columns:1fr}.per100 .segTeam .segCards{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:700px){.per100 .segTeam .segCards{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:500px){.per100 .segTeam{padding:10px}.per100 .segTeam .segCards{grid-template-columns:1fr}}
