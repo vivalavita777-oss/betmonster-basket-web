@@ -1,6 +1,6 @@
 import {act,cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {afterEach,expect,it,vi} from 'vitest';
-import {CalculationsSection,LineMarketsSection,TeamFormSection,PlayersSection,SegmentsSection,useRead} from '@/components/per100/MatchCenter';
+import {CalculationsSection,LineMarketsSection,TeamFormSection,PlayersSection,SegmentsSection,useRead,calculateM2Scenario} from '@/components/per100/MatchCenter';
 import type {CenterBlock,MarketsData,PrematchData,TeamFormData} from '@/lib/per100/types';
 import {StrictMode} from 'react';
 
@@ -317,22 +317,63 @@ it('exposes numeric D source metrics and explicit NULL in the saved-metrics disc
 });
 
 
-it('Players displays numeric grade D, distinct rate samples and preserves a NULL defense',async()=>{
+it('Players keeps numeric D and NULL, hides GP zero and diagnostic columns',async()=>{
  const rate=(quality:string,n:number)=>({quality,games_used:n,game_ids:['a'],reason_codes:[]});
  const player={player_id:'1',player_name:'Saved player',stats:{points:10},gp:2,input_game_ids:['a','b'],
   onoff:{games:2,quality:'D',on:{ortg:125,drtg:null,net_rtg:null,seconds_on:1200,
    paired_rates:{ortg:rate('D',2),drtg:rate('D',0),net_rtg:rate('D',0)}},
    off:{ortg:110,drtg:120,net_rtg:-10,seconds_off:600,paired_rates:{ortg:rate('C',1),drtg:rate('A',1),net_rtg:rate('C',1)}},net_onoff:null,net_onoff_sample:rate('D',0)}};
- vi.stubGlobal('fetch',vi.fn(async()=>({ok:true,json:async()=>({available:true,data:{teams:{home:{team_name:'Home',players:[player],game_players:[]}}}})})));
+ vi.stubGlobal('fetch',vi.fn(async()=>({ok:true,json:async()=>({available:true,data:{teams:{home:{team_name:'Home',players:[player,{...player,player_id:'dnp',player_name:'DNP player',gp:0}],game_players:[]}}}})})));
  render(<PlayersSection base="/api/v2/games/euroleague/2027/test-v4" window="season" side="all" finished={false}/>);
  await screen.findByText('Saved player');
  const section=screen.getByTestId('players');
  expect(section.textContent).toContain('125.0');
- expect(section.textContent).toContain('D · N=2');
+ expect(section.textContent).not.toContain('D · N=2');
+ expect(section.textContent).not.toContain('DNP player');
+ expect(section.querySelector('thead')?.textContent).not.toContain('Profile');
+ expect(section.querySelector('thead')?.textContent).not.toContain('Sample / quality');
  expect(section.textContent).toContain('OFF ORtg / DRtg');
- expect(section.textContent).toContain('C · N=1');
+ expect(section.textContent).not.toContain('C · N=1');
  const row=screen.getByText('Saved player').closest('tr')!;
- expect(row.cells[10].textContent).toContain('-D · N=0');
+ expect(row.cells[10].textContent).toBe('1200');
+ expect(row.cells[11].textContent).toBe('600');
+ expect(row.cells[12].textContent).toBe('125.0 / -');
+ expect(row.cells[12].querySelector('span')?.title).toContain('D');
+});
+
+function m2Fixture():import('@/lib/per100/types').M2ScenarioSeed{
+ return {available:true,reason:null,source:'calculation_exp',generated_at:null,fingerprint:'saved',basis:'frozen',
+  baseline:{home_pts:127.2,away_pts:127.2,total:254.4,spread:0,pace:80,home_off:125,home_def:107.5,away_off:125,away_def:107.5},
+  calibration:{baseline:100,hca:0,pace_min:70,pace_max:90,pace_home_w:.5,pace_away_w:.5,home_adj:0,away_adj:0},
+  teams:Object.fromEntries(['home','away'].map(side=>[side,{team_name:side,regulation:48,
+   players:Array.from({length:6},(_,n)=>({player_id:side+n,name:side+n,prior:40,precision:1,base_minutes:40,ortg:100+n*10,drtg:105+n,pace40:80}))}]))};
+}
+
+it('M2 reprojects conserved NBA minutes on exclusion and restores the saved baseline',()=>{
+ const seed=m2Fixture();const base=calculateM2Scenario(seed),scenario=calculateM2Scenario(seed,['home0']);
+ expect(base.forecast?.home_pts).toBeCloseTo(127.2);
+ expect(base.teams.home.pace).toBe(96); // stored internal Pace40 -> NBA Pace48
+ expect(scenario.teams.home.minutes).toBeCloseTo(240);
+ expect(Object.values(scenario.teams.home.by_player).every(n=>n<=48)).toBe(true);
+ expect(scenario.teams.home.ortg).toBe(130);
+ expect(scenario.forecast?.home_pts).toBeCloseTo(132);
+ expect(scenario.teams.away).toEqual(base.teams.away);
+ expect(calculateM2Scenario(seed,['home0','home1']).reason).toBe('FEWER_THAN_FIVE_PLAYERS');
+ expect(calculateM2Scenario(seed).forecast).toEqual(base.forecast);
+});
+
+it('M2 roster controls update locally, with no extra API request or inline quality labels',async()=>{
+ const fetcher=vi.fn(async()=>({ok:true,json:async()=>({available:true,data:{teams:{},m2_scenario:m2Fixture()}})}));
+ vi.stubGlobal('fetch',fetcher);
+ render(<PlayersSection base="/api/v2/games/nba/2027/m2" window="season" side="all" finished={false}/>);
+ const player=await screen.findByRole('checkbox',{name:'home: home0'});
+ expect(screen.getByTestId('m2-scenario-forecast').textContent).toContain('254.4');
+ fireEvent.click(player);
+ expect(screen.getByTestId('m2-scenario-forecast').textContent).toContain('132.0');
+ expect(screen.getByTestId('m2-roster-home').textContent).toContain('240 / 240');
+ expect(fetcher).toHaveBeenCalledTimes(1);
+ fireEvent.click(screen.getByRole('button',{name:'Вернуть состав M2'}));
+ expect(screen.getByTestId('m2-scenario-forecast').textContent).toContain('254.4');
 });
 
 it('H2H names both teams and explains team-oriented scores while keeping historical venues',()=>{

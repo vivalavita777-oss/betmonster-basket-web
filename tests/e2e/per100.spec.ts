@@ -460,7 +460,7 @@ test('Match Center renders real AS-OF profiles, windows, form and player samples
    expect(team.players.length).toBeGreaterThan(0);
    await expect(page.getByTestId('players')).toContainText(team.players[0].player_name);
   }
-  await expect(page.getByTestId('players')).toContainText('Profile V2');
+  await expect(page.getByTestId('players').locator('thead').first()).toContainText('ON s');
   await page.evaluate(()=>window.scrollTo(0,0));
   await page.screenshot({path:`${screenshots}/stage3-${game.league}-players-${info.project.name}.png`,fullPage:true});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBeTruthy();
@@ -589,10 +589,42 @@ test('local metrics: Players V4 exposes real ON OFF rates with quality',async({p
  await expect(page.getByTestId('players')).toContainText('Kameron Taylor',{timeout:30000});
  const pregame=page.getByRole('button',{name:'Pregame AS-OF',exact:true});if(await pregame.count())await pregame.click();
  const row=page.getByTestId('players').locator('tbody tr').filter({hasText:'Kameron Taylor'}).first();
- await expect(row).toContainText('132.6',{timeout:30000});await expect(row).toContainText('106.0');await expect(row).toContainText('C · N=5');
+ await expect(row).toContainText('132.6',{timeout:30000});await expect(row).toContainText('106.0');await expect(row).not.toContainText('C · N=5');
  await expect(page.getByTestId('players')).toContainText('OFF ORtg / DRtg');
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  await page.screenshot({path:`${screenshots}/local-player-v4-${info.project.name}.png`,fullPage:true});
+ expect(errors).toEqual([]);expect(failures).toEqual([]);
+});
+
+test('compact Players uses match Rotowire and a verified M2 minute scenario',async({page},info)=>{
+ test.setTimeout(120000);const errors:string[]=[];const failures:string[]=[];const playerRequests:string[]=[];
+ page.on('pageerror',e=>errors.push(e.message));
+ page.on('response',r=>{if(r.url().includes('/api/backend/api/v2/')&&r.status()>=500)failures.push(r.url())});
+ page.on('request',r=>{if(r.url().includes('/players?'))playerRequests.push(r.url())});
+ await page.goto('/games/nba/2027/0022600112?lang=ru');
+ const loaded=page.waitForResponse(r=>r.url().includes('/nba/2027/0022600112/players?')&&r.status()===200);
+ await page.getByRole('tab',{name:'Игроки',exact:true}).click();
+ const root=page.getByTestId('players'),forecast=page.getByTestId('m2-scenario-forecast');
+ const response=await loaded;expect(response.status()).toBe(200);
+ const api=await response.json();expect(api.data.m2_scenario.available).toBe(true);
+ for(const key of ['home_pts','away_pts','total'])await expect(forecast).toContainText(api.data.m2_scenario.baseline[key].toFixed(1),{timeout:30000});
+ for(const side of ['home','away']){
+  const team=api.data.teams[side],panel=page.getByTestId(`players-team-${side}`);
+  expect(team.players.every((p:{gp:number})=>p.gp>0)).toBe(true);
+  await expect(panel.locator('tbody tr')).toHaveCount(team.players.length);
+  await expect(panel).toContainText('Rotowire');await expect(panel).toContainText('Ожидаемый состав');
+  const headers=await panel.locator('thead th').allTextContents();expect(headers).not.toContain('Profile');expect(headers).not.toContain('Sample / quality');
+  expect(headers.indexOf('ON s')).toBeLessThan(headers.indexOf('ON ORtg / DRtg'));
+ }
+ await expect(root).not.toContainText('Последний матч:');await expect(root).not.toContainText('A · N=');
+ const before=await forecast.textContent(),requestsBefore=playerRequests.length;
+ await page.getByRole('checkbox',{name:'Utah Jazz: Lauri Markkanen',exact:true}).uncheck();
+ await expect(forecast).not.toHaveText(before!);await expect(page.getByTestId('m2-roster-home')).toContainText('240 / 240');
+ expect(playerRequests).toHaveLength(requestsBefore);
+ await page.getByRole('button',{name:'Вернуть состав M2',exact:true}).click();await expect(forecast).toHaveText(before!);
+ const box=await root.boundingBox();if(info.project.name==='chromium'&&page.viewportSize()!.width>=1400)expect(box!.width).toBeCloseTo(page.viewportSize()!.width-48,0);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await page.evaluate(()=>scrollTo(0,0));await page.screenshot({path:`${screenshots}/players-compact-m2-${info.project.name}.png`,fullPage:true});
  expect(errors).toEqual([]);expect(failures).toEqual([]);
 });
 
