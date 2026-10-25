@@ -753,7 +753,9 @@ test('local metrics: NBA Pace48 shared and H2H perspective',async({page},info)=>
  await page.goto('/games/nba/2027/0022600104?lang=ru');
  await page.getByRole('tab',{name:'Форма команд',exact:true}).click();
  const home=page.getByTestId('team-form-home');await expect(home.locator('.mc-kpi-table')).toContainText('Pace48',{timeout:30000});
- await expect(home.locator('.mc-kpi-table tbody')).toContainText('101.3',{timeout:30000});
+ const official=await (await page.request.get('/api/backend/api/v2/games/nba/2027/0022600104/prematch?window=season&side=all')).json();
+ expect(official.data.teams.home.source).toBe('NBA_OFFICIAL_PROFILE_V2');
+ await expect(home.locator('.mc-kpi-table tbody')).toContainText(official.data.teams.home.overview.pace48_shared.toFixed(1),{timeout:30000});
  await expect(home).toContainText('Pace48: N=2');await expect(page.getByTestId('pace-basis-home')).toContainText('2880');
  const h2h=page.getByTestId('h2h');await expect(h2h.locator('h3')).toContainText('Charlotte Hornets — Miami Heat');
  await expect(h2h.locator('caption')).toContainText('Charlotte Hornets → соперник');
@@ -826,5 +828,39 @@ test('NBA Players official ratings keep PBP roster history and other sections in
  await expect(cells.nth(13)).toHaveText(`${p.official_onoff.on.ortg.toFixed(1)} / ${p.official_onoff.on.drtg.toFixed(1)}`);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  await page.evaluate(()=>scrollTo(0,0));await page.screenshot({path:`reports/players-nba-official-${info.project.name}.png`,fullPage:true});
+ expect(errors).toEqual([]);expect(failures).toEqual([]);
+});
+
+
+test('NBA Team Form official Season L5 L10 and venue remain independent from PBP history',async({page},info)=>{
+ test.setTimeout(180000);const errors:string[]=[];const failures:string[]=[];
+ page.on('pageerror',e=>errors.push(e.message));page.on('response',r=>{if(r.url().includes('/api/backend/api/v2/')&&r.status()>=500)failures.push(`${r.status()} ${r.url()}`)});
+ await page.goto('/games/nba/2027/0022600112?lang=ru');
+ await page.getByRole('tab',{name:'Форма команд',exact:true}).click();
+ const home=page.getByTestId('team-form-home'),away=page.getByTestId('team-form-away');
+ await expect(page.getByTestId('profile-source-home')).toContainText('NBA Official',{timeout:30000});
+ await expect(home.locator('.mc-kpi-table tbody')).toContainText('108.3');
+ await expect(home.locator('.mc-kpi-table tbody')).toContainText('117.5');
+ const awayBefore=await away.locator('.mc-kpi-table tbody').innerText();
+ const seasonHistory=await home.locator('.mc-window-table tbody').innerText();
+ const l5=page.waitForResponse(r=>r.url().includes('/0022600112/prematch?window=last5&side=all')&&r.status()===200);
+ await home.getByRole('group',{name:'Окно рейтингов: Utah Jazz'}).getByRole('button',{name:'L5',exact:true}).click();
+ const l5data=await (await l5).json();
+ expect(l5data.data.teams.home.profile_context.ratings_window).toBe('last5');
+ await expect(home.getByRole('button',{name:'L5',exact:true})).toHaveAttribute('aria-pressed','true');
+ await expect.poll(()=>away.locator('.mc-kpi-table tbody').innerText()).toBe(awayBefore);
+ await expect.poll(()=>home.locator('.mc-window-table tbody').innerText()).toBe(seasonHistory);
+ const l10=page.waitForResponse(r=>r.url().includes('/0022600112/prematch?window=last10&side=all')&&r.status()===200);
+ await away.getByRole('group',{name:'Окно рейтингов: Los Angeles Lakers'}).getByRole('button',{name:'L10',exact:true}).click();
+ expect((await (await l10).json()).data.teams.away.source).toBe('NBA_OFFICIAL_PROFILE_V2');
+ const venue=page.waitForResponse(r=>r.url().includes('/0022600112/prematch?window=last5&side=home')&&r.status()===200);
+ await home.getByRole('group',{name:'Площадка: Utah Jazz',exact:true}).getByRole('button',{name:'HOME',exact:true}).click();
+ const slice=await (await venue).json();
+ expect(slice.data.teams.home.profile_context.ratings_venue).toBe('home');
+ await expect(home.locator('.mc-kpi-table tbody')).toContainText(slice.data.teams.home.overview.ortg.toFixed(1));
+ await expect(away.getByRole('button',{name:'L10',exact:true})).toHaveAttribute('aria-pressed','true');
+ await page.evaluate(()=>scrollTo(0,0));
+ await page.screenshot({path:`reports/nba-team-official-${info.project.name}.png`,fullPage:true});
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  expect(errors).toEqual([]);expect(failures).toEqual([]);
 });

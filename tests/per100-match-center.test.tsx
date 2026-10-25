@@ -459,3 +459,17 @@ it('NBA player ratings use official values without changing traditional stats or
  const missing=(await screen.findByText('home1')).closest('tr')!;
  expect(missing.cells[13].textContent).toBe('- / -');
 });
+
+
+it('labels official NBA team ratings separately from PBP history without adding columns',()=>{
+ const game={league_id:20,league:'NBA',season:'2027',game_id:'prior',game_date:'2026-10-23',opponent:'Other',side:'home',points:100,opp_points:90,result:'W',quality:'A',reason_codes:[],quarters:{},opponent_quarters:{},counts:{}};
+ const form={identity:{league_id:20,league:'NBA',season:'2027',game_id:'target'},available:true,data:{teams:{home:{team_name:'Utah Jazz',history:[game],recent_games:[game],splits:{}},away:null},h2h_games:[]}} as unknown as CenterBlock<TeamFormData>;
+ const profile={identity:form.identity,available:true,data:{teams:{home:{team_name:'Utah Jazz',source:'NBA_OFFICIAL_PROFILE_V2',overview:{gp:1,pts:100,opp_pts:90,ortg:108.3,drtg:117.5,net_rtg:-9.2,pace48_shared:103},paired_rates:{ortg:{quality:'A',games_used:1}},profile_context:{ratings_source:'NBA_OFFICIAL',target_season:'2027',source_seasons:['2027'],season_stat_membership:'regular_season',fallback:false}}}}} as unknown as CenterBlock<PrematchData>;
+ render(<TeamFormSection read={{data:form,error:''}} homeProfile={{data:profile,error:''}} league="nba" venues={{home:'all',away:'all'}} onVenueChange={vi.fn()}/>);
+ const home=screen.getByTestId('team-form-home');
+ expect(screen.getByTestId('profile-source-home').textContent).toContain('NBA Official');
+ expect(screen.getByTestId('pace-basis-home').textContent).toContain('Recent Games');
+ expect(home.querySelectorAll('.mc-kpi-table th')).toHaveLength(9);
+ expect(home.querySelector('.mc-kpi-table')?.textContent).toContain('108.3');
+ expect(home.querySelector('.mc-window-table')?.textContent).toContain('100.0');
+});

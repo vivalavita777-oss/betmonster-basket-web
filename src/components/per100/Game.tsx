@@ -40,6 +40,7 @@ export function Game({league,season,gameId}:{league:string;season:string;gameId:
  const [profileSide,setProfileSide]=useState('all');
  const [profileStatus,setProfileStatus]=useState('LOADING');
   const [teamFormStatus,setTeamFormStatus]=useState('LOADING');
+  const [ratingWindows,setRatingWindows]=useState<Record<'home'|'away','season'|'last5'|'last10'>>({home:'season',away:'season'});
   const [venues,setVenues]=useState<Record<'home'|'away',Venue>>({home:'all',away:'all'});
   const [calculationStage,setCalculationStage]=useState('CONFIRMED');
  const [coverageWindow,setCoverageWindow]=useState<MarketWindow>('season');
@@ -47,8 +48,8 @@ export function Game({league,season,gameId}:{league:string;season:string;gameId:
  const g=summary.data?.game;
  const markets=useRead<CenterBlock<MarketsData>>(g?`${base}/markets`:null);
   const teamForm=useRead<CenterBlock<TeamFormData>>(g&&tabReadyFor===base&&['lines','form'].includes(activeTab)?`${base}/team-form`:null);
-  const teamFormProfileHome=useRead<CenterBlock<PrematchData>>(g&&tabReadyFor===base&&activeTab==='form'?`${base}/prematch?window=season&side=${venues.home}`:null);
-  const teamFormProfileAway=useRead<CenterBlock<PrematchData>>(g&&tabReadyFor===base&&activeTab==='form'?`${base}/prematch?window=season&side=${venues.away}`:null);
+  const teamFormProfileHome=useRead<CenterBlock<PrematchData>>(g&&tabReadyFor===base&&activeTab==='form'?`${base}/prematch?window=${league==='nba'?ratingWindows.home:'season'}&side=${venues.home}`:null);
+  const teamFormProfileAway=useRead<CenterBlock<PrematchData>>(g&&tabReadyFor===base&&activeTab==='form'?`${base}/prematch?window=${league==='nba'?ratingWindows.away:'season'}&side=${venues.away}`:null);
   const models=useRead<CenterBlock<ModelsData>>(g&&(g.status==='scheduled'||['models','meta'].includes(activeTab))?`${base}/models`:null);
   const pregame=useRead<CenterBlock<PrematchData>>(g&&tabReadyFor===base&&activeTab==='meta'?`${base}/prematch?window=${profileWindow}&side=${profileSide}`:null);
  const selectedCalculation=models.data?.data.variants.find(v=>v.stage===calculationStage)||models.data?.data.variants.find(v=>v.stage==='CONFIRMED')||models.data?.data.variants.find(v=>v.stage==='EXPECTED');
@@ -116,7 +117,7 @@ export function Game({league,season,gameId}:{league:string;season:string;gameId:
   </div>
 
   {activeTab==='lines'&&<LineMarketsSection markets={markets} teamForm={teamForm} venues={venues} coverageWindow={coverageWindow} onCoverageWindow={setCoverageWindow} kickoff={g.game_date} homeTeam={homeName} awayTeam={awayName}/>}
-  {activeTab==='form'&&<TeamFormSection read={teamForm} league={league} venues={venues} homeProfile={teamFormProfileHome} awayProfile={teamFormProfileAway} onVenueChange={(side,venue)=>setVenues(current=>({...current,[side]:venue}))} onState={setTeamFormStatus}/>}
+  {activeTab==='form'&&<TeamFormSection read={teamForm} league={league} ratingWindows={ratingWindows} onRatingWindowChange={(side,window)=>setRatingWindows(current=>({...current,[side]:window}))} venues={venues} homeProfile={teamFormProfileHome} awayProfile={teamFormProfileAway} onVenueChange={(side,venue)=>setVenues(current=>({...current,[side]:venue}))} onState={setTeamFormStatus}/>}
   {activeTab==='segments'&&<SegmentsSection key={base} base={base} home={homeName} away={awayName}/>}
   {activeTab==='models'&&<CalculationsSection selectedStage={calculationStage} onStage={setCalculationStage} base={base} read={models} home={homeName} away={awayName}/>}
   {activeTab==='players'&&<PlayersSection base={base} window={profileWindow} side={profileSide} finished={status==='finished'}/>}
