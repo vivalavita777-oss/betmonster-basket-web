@@ -5,8 +5,8 @@ const screenshots=process.env.PER100_SCREENSHOT_DIR || 'docs/per100/screenshots'
 test.beforeAll(()=>fs.mkdirSync(screenshots,{recursive:true}));
 
 async function selectScheduleDate(page:import('@playwright/test').Page,value:string){
- await expect(page.locator(`select[aria-label="Date"] option[value="${value}"]`)).toHaveCount(1,{timeout:30000});
- await page.getByLabel('Date').selectOption(value);
+ await expect(page.getByLabel('Date')).toBeEnabled({timeout:30000});
+ await page.getByLabel('Date').fill(value);
 }
 
 async function waitForSchedule(page:import('@playwright/test').Page){
@@ -100,6 +100,39 @@ test('real game52 flow, interval drill and ASOF',async({page},info)=>{
  expect(errors).toEqual([]);
 });
 
+test('Schedule calendar opens on the visitor day and selects one calendar date',async({page,isMobile},info)=>{
+ const errors:string[]=[];const requests:string[]=[];
+ page.on('pageerror',e=>errors.push(e.message));
+ page.on('request',r=>{if(r.url().includes('/api/backend/api/v2/schedule?'))requests.push(r.url())});
+ await page.goto('/schedule?lang=ru');
+ const field=page.getByLabel('Date');
+ const today=await page.evaluate(()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`});
+ await expect(field).toHaveValue(today);
+ await expect(field).toHaveAttribute('type','date');
+ await expect(page.locator('select[aria-label="Date"]')).toHaveCount(0);
+ await waitForSchedule(page);
+ await field.click();
+ await page.screenshot({path:`${screenshots}/schedule-calendar-${info.project.name}.png`});
+ const [year,month,day]=today.split('-').map(Number);
+ const nextDate=new Date(Date.UTC(year,month-1,day+1)).toISOString().slice(0,10);
+ // Mobile date selection is an OS dialog, outside Playwright's page DOM.
+ // Fill the native field there; desktop also exercises popup keyboard selection.
+ if(isMobile){await page.keyboard.press('Escape');await field.fill(nextDate)}
+ else{await page.keyboard.press('ArrowRight');await page.keyboard.press('Enter')}
+ await expect(field).toHaveValue(nextDate);
+ await expect.poll(()=>requests.some(url=>new URL(url).searchParams.get('date')===nextDate)).toBe(true);
+ await field.fill('2026-12-31');
+ await page.getByRole('button',{name:'Следующий день',exact:true}).click();
+ await expect(field).toHaveValue('2027-01-01');
+ await page.getByRole('button',{name:'Предыдущий день',exact:true}).click();
+ await expect(field).toHaveValue('2026-12-31');
+ await field.fill('2025-10-05');await expect(field).toHaveValue('2025-10-05');
+ await expect.poll(()=>requests.some(url=>new URL(url).searchParams.get('date')==='2025-10-05')).toBe(true);
+ await field.fill(today);await waitForSchedule(page);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ expect(errors).toEqual([]);
+});
+
 test('all-league Schedule uses the visitor date, status fallback and SQL status filters',async({page},info)=>{
  test.setTimeout(240000);
  const errors:string[]=[];const scheduleRequests:string[]=[];
@@ -145,10 +178,12 @@ test('all-league Schedule uses the visitor date, status fallback and SQL status 
  await page.screenshot({path:`${screenshots}/phase2v-schedule-2026-10-17-${info.project.name}.png`,fullPage:true});
  await page.screenshot({path:`${screenshots}/phase2v-schedule-2026-10-17-viewport-${info.project.name}.png`});
 
- const availableDates=await page.locator('select[aria-label="Date"] option').evaluateAll(options=>options.map(option=>(option as HTMLOptionElement).value).filter(value=>/^\d{4}-\d{2}-\d{2}$/.test(value)).sort());
+ const datesResponse=await page.request.get(`/api/backend/api/v2/schedule?date=${localContext.date}&timezone=${encodeURIComponent(timezone)}&status=all&limit=1`);
+ expect(datesResponse.status()).toBe(200);
+ const availableDates=(await datesResponse.json() as {available_dates:string[]}).available_dates.sort();
  const latestDate=availableDates.at(-1);
  expect(latestDate).toBeTruthy();
- await page.getByLabel('Date').selectOption(latestDate!);
+ await page.getByLabel('Date').fill(latestDate!);
  await page.getByRole('button',{name:'Следующий день'}).click();
  const [year,month,day]=latestDate!.split('-').map(Number);
  const expectedEmptyDate=new Date(Date.UTC(year,month-1,day+1)).toISOString().slice(0,10);
@@ -228,7 +263,7 @@ test('Schedule pagination follows API offsets without gaps, duplicates or stale 
  await page.getByRole('button',{name:/Назад/}).click();
  await expect(page.locator('.schedule .game')).toHaveCount(50);
  await expect(page.locator('.schedule .game').first()).toContainText('#mock-1');
- await page.getByLabel('Date').selectOption('2026-10-18');
+ await page.getByLabel('Date').fill('2026-10-18');
  await expect(page.locator('.schedule .game').first()).toContainText('#mock-1');
  expect(scheduleRequests.some(url=>{const query=new URL(url).searchParams;return query.get('date')==='2026-10-18'&&query.get('offset')==='0'})).toBeTruthy();
 });
@@ -567,7 +602,7 @@ test('live schedule uses the explicit persisted lifecycle and preserves missing 
  expect(response.status()).toBe(200);const api=await response.json();
  expect(api.items.every((g:{status:string})=>g.status==='live')).toBe(true);
  await page.goto('/schedule?lang=ru');
- await page.locator('select[aria-label="Date"]').selectOption('2026-10-25');
+ await page.getByLabel('Date').fill('2026-10-25');
  await page.getByRole('button',{name:'Live',exact:true}).click();
  if(api.items.length){
   for(const game of api.items){

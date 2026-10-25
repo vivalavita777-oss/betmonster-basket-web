@@ -173,4 +173,6 @@
 .per100 .segRoot .segMetricsTable caption{font-size:13px;white-space:normal;padding:10px 0;text-align:left}
 .per100 .segRoot .segExplanation{font-size:13px}
 .per100 .segRoot .segQuality{font-size:12px}
+.per100 .schedule-date{color-scheme:dark;cursor:pointer;min-width:156px}
+.per100 .schedule-date:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
 @media(max-width:500px){.per100 .segVenueLabel{display:block;margin:10px 0 6px}.per100 .segRoot .segStat .num{font-size:23px}.per100 .segRoot .segSectionBar{flex-wrap:wrap}}

@@ -35,10 +35,6 @@ function formatGameDate(value:string|null,lang:string){
  return value?new Date(value).toLocaleString(lang==='ru'?'ru-RU':'en-GB',{dateStyle:'medium',timeStyle:'short'}):'—';
 }
 
-function formatCalendarDate(value:string,lang:string){
- return new Date(`${value}T00:00:00Z`).toLocaleDateString(lang==='ru'?'ru-RU':'en-GB',{timeZone:'UTC',dateStyle:'medium'});
-}
-
 function gameCardStatus(game:ScheduleGame,t:(ru:string,en:string)=>string){
  if(!game.has_game_summary)return t('Карточка матча пока не подключена','Game card not connected yet');
  return game.has_game_flow_v2?`Game Flow V2${game.publication_status&&game.publication_status!=='PUBLISHED_VERIFIED'?' · '+game.publication_status:''}`:t('Game Flow пока недоступен','Game Flow not available yet');
@@ -124,7 +120,6 @@ export function Schedule({initialSeason,leaguePage=false}:{initialSeason?:string
  const selectedLeague=leagues.find(item=>item.slug===league);
  const seasonOptions=[...new Set((league?selectedLeague?.seasons||[]:leagues.flatMap(item=>item.seasons)).map(item=>String(item.season)))];
  seasonOptions.sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
- const dateOptions=[...new Set([date,...(data?.available_dates||[])].filter(Boolean))].sort();
  const rows=data?.items||[];
  const coverage=leagues.filter(item=>!league||item.slug===league).flatMap(item=>item.seasons)
   .filter(item=>!season||String(item.season)===season);
@@ -172,7 +167,9 @@ export function Schedule({initialSeason,leaguePage=false}:{initialSeason?:string
    <div className="filters">
     <label>{t('Лига','League')} <select aria-label="League" value={league} onChange={event=>{setLeague(event.target.value);setSeason('');resetPagination()}}><option value="">{t('Все лиги','All leagues')}</option>{leagues.map(item=><option key={`${item.league_id}:${item.slug}`} value={item.slug}>{item.name}</option>)}</select></label>
     <label>{t('Сезон','Season')} <select aria-label="Season" value={season} onChange={event=>{setSeason(event.target.value);resetPagination()}}><option value="">{t('Все сезоны','All seasons')}</option>{seasonOptions.map(value=><option key={value} value={value}>{value}</option>)}</select></label>
-    <label>{t('Дата','Date')} <select aria-label="Date" value={date} onChange={event=>changeDate(event.target.value)} disabled={!date}><option value={date}>{date?formatCalendarDate(date,lang):t('Сегодня','Today')}</option>{dateOptions.filter(value=>value!==date).map(value=><option key={value} value={value}>{formatCalendarDate(value,lang)}</option>)}</select></label>
+    <label>{t('Дата','Date')} <input className="schedule-date" aria-label="Date" type="date" lang={lang} value={date} disabled={!date}
+     onClick={event=>event.currentTarget.showPicker?.()}
+     onChange={event=>{if(event.target.value)changeDate(event.target.value)}}/></label>
     <button className="btn" type="button" aria-label={t('Предыдущий день','Previous day')} onClick={()=>changeDateBy(-1)} disabled={!date}>←</button>
     <button className="btn" type="button" aria-label={t('Следующий день','Next day')} onClick={()=>changeDateBy(1)} disabled={!date}>→</button>
    </div>
