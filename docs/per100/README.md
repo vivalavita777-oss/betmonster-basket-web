@@ -340,3 +340,111 @@ ACB Players HTTP 200: Girona 12/12, Coruna 12/12 numeric ON ORtg;
 NBL Players HTTP 200: Sydney 13/13, Perth 14/14. Missing/no-exposure player
 ratings stay NULL, as verified by real and synthetic partial samples.
 Backend commit for the revision: d4dedef19.
+
+
+## Local START/STOP tunnel recovery and Player Profile source audit — 2026-10-25
+
+This supersedes the preceding launcher limitation. The existing commands remain:
+
+```powershell
+cd C:\PT3\PR\Sportapp\basket\betmonster-basket-web-per100
+.\scripts\START_PER100.cmd
+.\scripts\STOP_PER100.cmd
+```
+
+START probes PostgreSQL identity/read-only permissions rather than treating a TCP
+listener as proof of a healthy tunnel. Healthy external 5434 is reused without
+owning its PID. An unavailable external forward is preserved; a fresh owned SSH
+connection forwards a free localhost port from 5434..5453 to the same existing
+PostgreSQL address. The backend receives that verified port in its environment.
+SSH transport/key/known-host settings come from the existing per100-vps alias;
+implicit LocalForward settings are suppressed in the separate child connection.
+No SSH config, database, writer, firewall, DNS, Caddy or VPS file was changed.
+
+State stores only non-secret host/port/ownership and PID+creation-time records.
+STOP kills only recorded owned process trees; external listeners are never added
+to that list. Failure cleanup uses the same ownership checks. Repeated START
+verifies the recorded DB port and service readiness; an unhealthy owned stack is
+rebuilt, while a healthy stack retains its PIDs. Legacy state without a verified
+port is migrated through an owned-service restart. HTTP 5xx remain visible.
+
+Startup attempts and component stdout/stderr stay in logs/per100/; credentials
+are never printed or persisted there. The commit also preserves the previously
+local API read-only credential selection and detailed identity-check diagnostic.
+
+Validation:
+
+- 18 supervisor unittest cases cover process ownership, secret
+  redaction, selected-port propagation, external healthy/unhealthy/incorrect
+  identity, bounded owned-tunnel readiness, rollback and no duplicate services.
+- Real normal STOP -> START -> START -> STATUS through existing entrypoints:
+  PASS; read-only per100_data, API 8001 and Next.js 3100, all HTTP 200.
+- Real fallback integration used a deliberately unresponsive local test listener
+  on 5436 as the preferred port (override in the test process only). The launcher
+  created and SQL-verified its own 5437 forward, then started both applications.
+  It retained all PIDs on repeated START. After the owned SSH PID was terminated,
+  START rebuilt only owned services and opened a new working SSH forward.
+- STOP then closed 5437/8001/3100. The real external 5434 SSH PID 7992 and its
+  creation stamp remained unchanged throughout. No external listener was killed.
+- Test listener/forward were closed. Final ordinary START uses the verified
+  external 5434 and leaves frontend/backend running for inspection.
+
+### What Players actually uses today
+
+There is no per-player SQL request. The players() adapter performs five bulk
+business reads for both teams: prior games with player boxscore arrays, target
+roster/boxscore JSON, latest eligible player profiles, full-game On/Off rows,
+and roster memberships. The route also loads game Summary, and the DB pool
+checks read-only identity. Python groups the loaded boxscores by player ID and
+computes means; SQL does not run a separate aggregation for every player.
+The existing PBP engine is not executed by these requests.
+
+Profiles are already fetched and used for player metadata, the V2 summary/raw
+window, and as a traditional-stat fallback when historical player boxes are
+missing. With boxscores available, displayed MIN/PTS/etc still use those saved
+boxes. Displayed ON/OFF always uses the current quarter=0 On/Off bulk rows.
+Thus profiles are connected, but are not yet the primary source of every cell.
+No Player adapter/source-policy change was made in this launcher revision.
+
+The producer already builds persisted aggregates from those same game boxes
+and On/Off rows, so this work need not be repeated for every request when a
+compatible snapshot is available:
+
+| Ready value | profile_v2.windows.season path |
+| --- | --- |
+| GP / mean minutes | traditional.games_used / traditional.minutes_avg |
+| PTS, REB, AST, TOV | traditional.counts.{points,reb,ast,tov}.avg |
+| 2PM/A, 3PM/A, FT, OREB/DREB, STL/BLK, fouls | traditional.counts.{two_pm,two_pa,three_pm,three_pa,ftm,fta,oreb,dreb,stl,blk,pf} |
+| Shooting percentages and other saved traditional rates | traditional.shooting / traditional.paired_rates |
+| ON/OFF ORtg, DRtg, Net | advanced_onoff.on / advanced_onoff.off |
+| ON minus OFF Net | advanced_onoff.net_onoff |
+| ON/OFF seconds, PF/PA and OFF/DEF possession sums | advanced_onoff.sufficient_statistics |
+| Per-rate values, correct input sums, N, IDs, grade, exclusions | advanced_onoff.paired_rates |
+| Usage | advanced_onoff.usage_pct (see usage_basis) |
+
+The same window structure exists for last5 and last10; last3 is not currently a
+saved player window. Player periods contain traditional quarter/half statistics;
+they are not a complete quarter On/Off profile. Home/Away player splits are
+explicitly empty in both the source code and checked snapshots.
+NBA player profiles additionally expose pbp_rates with their own definitions;
+that block must not be renamed as standard TS/usage without checking its basis.
+
+Concrete saved Valencia/Taylor snapshot before EL2027/52, generated 2026-10-22:
+GP5, MIN24.433333, PTS12.8, 2PM/A3.4/5.4, 3PM/A1.4/2.8, REB5, AST2, TOV1.2.
+ON/OFF seconds=7330/4970; PF=317/185; PA=249/209;
+OFF possessions=239/166; DEF possessions=235/170;
+ON ORtg/DRtg=132.635983/105.957447;
+OFF ORtg/DRtg=111.445783/122.941176; Net delta=38.173929, quality C, N5.
+These exact source game IDs are 8,15,26,34,45. Tj Shorts is also confirmed with
+GP5, MIN23.423333, PTS17.2, REB1.2, AST6, TOV1.8, Net delta41.165039.
+
+Recommended next adapter change: use a compatible AS-OF profile as the primary
+source of saved traditional statistics and paired rates; retain one bulk
+match-based fallback for missing/stale snapshots, unsupported venue/window or
+metrics excluded by the snapshot's older quality policy. Verify identity, NBA
+regular-season membership, target cutoff, cohort IDs and source revision.
+Do not use CURRENT profiles for historical prematch pages. A saved NULL remains
+NULL; do not construct a rating from independently summed incomplete raw fields.
+Quality-approved paired_rates and raw sufficient_statistics can have different
+cohorts, so they are not interchangeable. Current all-numeric display semantics
+must be retained during any future profile-first integration.

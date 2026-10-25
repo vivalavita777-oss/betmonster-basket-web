@@ -27,6 +27,7 @@ STATE = LOGS / "state.json"
 API = "http://127.0.0.1:8001"
 WEB = "http://127.0.0.1:3100"
 SECRETS: list[str] = []
+PREFERRED_DB_PORT = 5434
 
 
 def log(message: str) -> None:
@@ -157,27 +158,28 @@ def credentials() -> dict:
     if env.get("PER100_DB_PASSWORD_FILE"):
         password = Path(env["PER100_DB_PASSWORD_FILE"]).read_text().strip()
     if not password:
-        log("Reading existing read-only credentials through SSH (secret output suppressed)")
+        log("Reading existing API read-only credentials through SSH (secret output suppressed)")
         result = subprocess.run(["ssh", "-o", "ClearAllForwardings=yes", "-o", "ConnectTimeout=10",
-            "per100-vps", "cat /root/per100-adminer-ro.credentials"],
+            "per100-vps", "sed -n '/^PER100_API_RO_PASSWORD=/p' /opt/per100/infra/.env"],
             capture_output=True, text=True, timeout=25)
         if result.returncode:
             raise RuntimeError(f"SSH credential read failed (exit {result.returncode}); check ssh per100-vps")
         values = dict(line.split("=", 1) for line in result.stdout.splitlines() if "=" in line)
-        password = values.get("password", "").strip()
-        env["PER100_DB_USER"] = values.get("username", values.get("user", "per100_adminer_ro")).strip()
+        password = values.get("PER100_API_RO_PASSWORD", "").strip()
+        env["PER100_DB_USER"] = "per100_api_ro"
     if not password:
         raise RuntimeError("No read-only DB password available")
     SECRETS.append(password)
     env["PER100_DB_PASSWORD"] = password
-    env.setdefault("PER100_DB_USER", "per100_adminer_ro")
+    env.setdefault("PER100_DB_USER", "per100_api_ro")
     env.pop("PER100_DB_PASSWORD_FILE", None)
     return env
 
 
 def check_database(env: dict) -> None:
     import psycopg2
-    conn = psycopg2.connect(host="127.0.0.1", port=5434, dbname="per100_data",
+    port = int(env.get("PER100_DB_PORT", str(PREFERRED_DB_PORT)))
+    conn = psycopg2.connect(host="127.0.0.1", port=port, dbname="per100_data",
         user=env["PER100_DB_USER"], password=env["PER100_DB_PASSWORD"], connect_timeout=5,
         application_name="per100_local_launcher", options="-c default_transaction_read_only=on -c statement_timeout=5000")
     try:
@@ -187,13 +189,93 @@ def check_database(env: dict) -> None:
                 "FROM pg_roles WHERE rolname=current_user")
             database, role, readonly, superuser, writes = cursor.fetchone()
         if database != "per100_data" or readonly != "on" or superuser or writes:
-            raise RuntimeError("Read-only per100_data identity check failed")
-        log(f"DB OK: database={database}; role={role}; transaction_read_only={readonly}; writes={writes}")
+            raise RuntimeError("Read-only per100_data identity check failed: "
+                f"database={database}; role={role}; transaction_read_only={readonly}; "
+                f"superuser={superuser}; writes={writes}")
+        log(f"DB OK: port={port}; database={database}; role={role}; transaction_read_only={readonly}; writes={writes}")
     finally:
         conn.close()
 
 
+def free_tunnel_port() -> int:
+    """Bind-check a local port; never take over an existing listener."""
+    for port in range(PREFERRED_DB_PORT, PREFERRED_DB_PORT + 20):
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+                listener.bind(("127.0.0.1", port))
+            return port
+        except OSError:
+            continue
+    raise RuntimeError(f"No free local PostgreSQL tunnel port in {PREFERRED_DB_PORT}..{PREFERRED_DB_PORT + 19}; "
+                       "no listener was stopped")
+
+
+def tunnel_command(port: int) -> list[str]:
+    # Resolve the existing alias locally, then suppress its implicit 5434
+    # LocalForward. ClearAllForwardings would also erase our explicit -L.
+    result = subprocess.run(["ssh", "-G", "-o", "ClearAllForwardings=yes", "per100-vps"],
+                            capture_output=True, text=True, timeout=10)
+    if result.returncode:
+        raise RuntimeError("Cannot resolve existing SSH alias per100-vps")
+    settings: dict[str, list[str]] = {}
+    for line in result.stdout.splitlines():
+        key, _, value = line.partition(" ")
+        settings.setdefault(key, []).append(value.strip())
+    if not all(settings.get(key) for key in ("hostname", "user", "port", "identityfile")):
+        raise RuntimeError("SSH alias lacks hostname/user/port/identityfile; no tunnel started")
+    # The configured per100-vps alias is a direct, key-authenticated connection.
+    # Do not silently discard proxy or multiplexing semantics if it changes.
+    if any(settings.get(key, ["none"])[0] != "none" for key in ("proxyjump", "proxycommand")):
+        raise RuntimeError("per100-vps now uses an SSH proxy; direct tunnel settings need review")
+    command = ["ssh", "-N", "-C", "-F", "NUL", "-p", settings["port"][0],
+               "-l", settings["user"][0], "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes",
+               "-o", "StrictHostKeyChecking=yes", "-o", "ExitOnForwardFailure=yes",
+               "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=3"]
+    for identity in settings["identityfile"]:
+        command += ["-i", str(Path(identity).expanduser())]
+    for key in ("userknownhostsfile", "globalknownhostsfile", "hostkeyalias", "identityagent"):
+        if settings.get(key):
+            command += ["-o", key + "=" + settings[key][0]]
+    return command + ["-L", f"127.0.0.1:{port}:127.0.0.1:5432", settings["hostname"][0]]
+
+
+def prepare_tunnel(env: dict, state: dict) -> None:
+    import psycopg2
+    env.update(PER100_DB_HOST="127.0.0.1", PER100_DB_PORT=str(PREFERRED_DB_PORT))
+    if port_open(PREFERRED_DB_PORT):
+        try:
+            check_database(env)
+        except (psycopg2.OperationalError, psycopg2.InterfaceError) as exc:
+            log(f"External tunnel {PREFERRED_DB_PORT} failed PostgreSQL check [{type(exc).__name__}]; "
+                "its owner is preserved; selecting a separate local port")
+        else:
+            state["database"] = {"host": "127.0.0.1", "port": PREFERRED_DB_PORT, "tunnel": "external"}
+            save_state(state)
+            log(f"Reusing healthy external tunnel {PREFERRED_DB_PORT}; STOP will preserve its owner")
+            return
+    port = free_tunnel_port()
+    launch("tunnel", tunnel_command(port), ROOT, os.environ.copy(), state)
+    wait_port(port, "tunnel", state)
+    env["PER100_DB_PORT"] = str(port)
+    # SSH listening is not PostgreSQL readiness. Only transient connection
+    # errors are retried here; identity/permission failures always stop startup.
+    for attempt in range(1, 4):
+        try:
+            check_database(env)
+            break
+        except (psycopg2.OperationalError, psycopg2.InterfaceError) as exc:
+            log(f"Owned tunnel {port}: PostgreSQL handshake attempt {attempt}/3 failed [{type(exc).__name__}]")
+            if attempt == 3:
+                raise
+            time.sleep(1)
+    state["database"] = {"host": "127.0.0.1", "port": port, "tunnel": "managed"}
+    save_state(state)
+    log(f"Owned tunnel ready on {port}; backend will use this verified port")
+
+
 def check_services(state: dict) -> None:
+    if state.get("database", {}).get("tunnel") == "managed" and not alive(state["processes"].get("tunnel", {})):
+        raise RuntimeError("Managed SSH tunnel is not running; run START_PER100.cmd to recover")
     for name in ("backend", "frontend"):
         if name not in state["processes"] or not alive(state["processes"][name]):
             raise RuntimeError(f"Managed {name} is not running; run START_PER100.cmd")
@@ -229,15 +311,28 @@ def stop(state: dict) -> None:
         save_state(state)
     if failures:
         raise RuntimeError("Could not stop: " + ", ".join(failures))
+    state.pop("database", None)
+    save_state(state)
     log("STOPPED: managed PER100 services only; reused external SSH tunnel is preserved")
 
 
 def start(state: dict) -> None:
     processes = state["processes"]
     if all(name in processes and alive(processes[name]) for name in ("backend", "frontend")):
-        log("PER100 is already running; verifying readiness (no duplicate processes)")
-        check_services(state)
-        return
+        try:
+            database = state.get("database")
+            if not database:
+                raise RuntimeError("Old local state has no verified database port")
+            if database["tunnel"] == "managed" and not alive(processes.get("tunnel", {})):
+                raise RuntimeError("Owned SSH tunnel stopped")
+            env = credentials()
+            env["PER100_DB_PORT"] = str(database["port"])
+            check_database(env)
+            log("PER100 is already running; verifying readiness (no duplicate processes)")
+            check_services(state)
+            return
+        except Exception as exc:
+            log(f"Managed PER100 is unhealthy [{type(exc).__name__}]: {exc}; rebuilding owned services only")
     if processes:
         log("Cleaning previous partial/stale managed run")
         stop(state)
@@ -257,13 +352,7 @@ def start(state: dict) -> None:
     import psycopg2  # noqa: F401
     try:
         env = credentials()
-        if port_open(5434):
-            log("Reusing existing port 5434 tunnel; STOP will not stop its owner")
-        else:
-            launch("tunnel", ["ssh", "-N", "-C", "-o", "ConnectTimeout=10", "-o",
-                "ExitOnForwardFailure=yes", "per100-vps"], ROOT, os.environ.copy(), state)
-            wait_port(5434, "tunnel", state)
-        check_database(env)
+        prepare_tunnel(env, state)
         launch("backend", [sys.executable, "-m", "uvicorn", "app.main:app", "--app-dir",
             "basket_public_api", "--host", "127.0.0.1", "--port", "8001"], BACKEND, env, state)
         wait_http(API + "/openapi.json", "backend", state, seconds=30)
@@ -314,6 +403,8 @@ def main() -> int:
             else:
                 for name, record in state["processes"].items():
                     log(f"{name}: PID={record['pid']}; running={alive(record)}")
+                if state.get("database"):
+                    log(f"Database connection: {state['database']}")
                 check_services(state)
             return 0
         except Exception as exc:
