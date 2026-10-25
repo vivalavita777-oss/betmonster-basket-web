@@ -1,10 +1,43 @@
 import {act,cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {afterEach,expect,it,vi} from 'vitest';
-import {LineMarketsSection,useRead} from '@/components/per100/MatchCenter';
-import type {CenterBlock,MarketsData,ModelsData} from '@/lib/per100/types';
+import {CalculationsSection,LineMarketsSection,TeamFormSection,useRead} from '@/components/per100/MatchCenter';
+import type {CenterBlock,MarketsData,PrematchData,TeamFormData} from '@/lib/per100/types';
 import {StrictMode} from 'react';
 
 afterEach(()=>{cleanup();vi.unstubAllGlobals()});
+
+it('labels the NBA source season and each metric sample without mixing current PPG',()=>{
+ const game={league_id:20,league:'NBA',season:'2027',game_id:'current',game_date:'2026-10-23',opponent:'Other',side:'home',
+  points:96,opp_points:112,result:'L',quality:'B',reason_codes:[],quarters:{},opponent_quarters:{},counts:{}};
+ const teamForm={identity:{league_id:20,league:'NBA',season:'2027',game_id:'target'},available:true,status:'CONNECTED',
+  data:{teams:{home:{team_name:'Charlotte Hornets',history:[game],recent_games:[game],splits:{}},away:null},h2h_games:[]}} as unknown as CenterBlock<TeamFormData>;
+ const profile={identity:teamForm.identity,available:true,data:{teams:{home:{team_name:'Charlotte Hornets',source:'PROFILE_V2_SNAPSHOT',
+  overview:{gp:3,games_used:3,pts:112.3,opp_pts:121.7,ortg:117.8,drtg:124.7,net_rtg:-13.5,pace40_shared:74.2},
+  paired_rates:{ortg:{quality:'A',games_used:3},drtg:{quality:'C',games_used:1},net_rtg:{quality:'C',games_used:1},pace40_shared:{quality:'C',games_used:1}},
+  profile_context:{target_season:'2027',source_seasons:['2026'],season_stat_membership:'regular_season',history_policy:'PRIOR_REGULAR_SEASON_FALLBACK_NO_BLEND',fallback:true,current_season_games:1,traditional_games:3}}}}} as unknown as CenterBlock<PrematchData>;
+ render(<TeamFormSection read={{data:teamForm,error:''}} homeProfile={{data:profile,error:''}} league="nba" venues={{home:'all',away:'all'}} onVenueChange={vi.fn()}/>);
+ expect(screen.getByTestId('profile-source-home').textContent).toContain('Регулярный сезон источника 2026');
+ expect(screen.getByTestId('profile-source-home').textContent).toContain('сезон матча 2027');
+ const home=screen.getByTestId('team-form-home');
+ expect(home.querySelector('.mc-kpi-table')?.textContent).toContain('112.3');
+ expect(home.querySelector('.mc-kpi-table')?.textContent).not.toContain('96.0');
+ expect(home.textContent).toContain('ORtg: N=3 · A');
+ expect(home.textContent).toContain('DRtg: N=1 · C');
+ expect(home.textContent).toContain('Форма ниже: только регулярный сезон 2027');
+});
+
+it('renders NBA statistical quotes and labels capture time separately from quote update time',()=>{
+ const quote=(market:string,line:number)=>({source:'Fonbet',bookmaker:'Fonbet',period:'FT',market,side:'OVER',line,odds:1.9,
+  quote_at:null,fetched_at:'2026-10-24T20:51:54Z',freshness:'UNKNOWN_TIMESTAMP'});
+ const markets={identity:{league_id:20,league:'NBA',season:'2027',game_id:'target'},available:true,
+  data:{rows:[quote('total',228.5),quote('2-Points_team_total_home',27.5),quote('3-Points_total',28.5)]}} as unknown as CenterBlock<MarketsData>;
+ render(<LineMarketsSection markets={{data:markets,error:''}} teamForm={{data:null,error:''}} venues={{home:'all',away:'all'}} coverageWindow="season" onCoverageWindow={vi.fn()}/>);
+ expect(screen.getByText('228.5')).toBeTruthy();
+ expect(screen.getByText('27.5')).toBeTruthy();
+ expect(screen.getByText('28.5')).toBeTruthy();
+ expect(screen.getByText(/Получено 23:51:54 MSK/)).toBeTruthy();
+ expect(screen.queryByText(/^Обновлено/)).toBeNull();
+});
 
 function Probe({url}:{url:string}){
  const read=useRead<{name:string}>(url);
@@ -44,16 +77,156 @@ it('shares Strict Mode in-flight requests and bounds simultaneous reads to two',
  expect(fetcher.mock.calls.map(call=>call[0])).toEqual(['/api/backend/api/v2/a','/api/backend/api/v2/b','/api/backend/api/v2/c']);
 });
 
-it('renders saved quotes, preserves missing Edge and changes the actual period rows',async()=>{
+it('renders only verified full-game market quotes without displaying provider names',async()=>{
  const quote={source:'Fonbet',bookmaker:'Fonbet',market:'total',side:'OVER',line:170.5,odds:1.91,
   quote_at:'2026-10-01T10:00:00Z',freshness:'HISTORICAL',snapshot_kind:'LAST_SAVED',edge:null};
- const markets={status:'CONNECTED',available:true,data:{rows:[{...quote,period:'FT'},{...quote,period:'Q1',line:40.5}],fonbet:{status:'CONNECTED'}}} as unknown as CenterBlock<MarketsData>;
- const models={available:false,status:'SOURCE_MISSING',reason:'NOT_CALCULATED_IN_PER100_DATA',data:{variants:[]}} as unknown as CenterBlock<ModelsData>;
- render(<LineMarketsSection markets={{data:markets,error:''}} models={{data:models,error:''}}/>);
+ const markets={identity:{league_id:100,league:'ACB Liga',season:'2027',game_id:'105405'},status:'CONNECTED',available:true,reason:null,source:'euro_basket_games',version:'v1',as_of:{game_id:'105405',kickoff:null,history_operator:'<'},data:{rows:[{...quote,period:'FT'},{...quote,period:'Q1',line:40.5}],fonbet:{status:'CONNECTED'}}} as unknown as CenterBlock<MarketsData>;
+ const noTeamForm={data:null,error:''};
+ render(<LineMarketsSection markets={{data:markets,error:''}} teamForm={noTeamForm} venues={{home:'all',away:'all'}} coverageWindow="season" onCoverageWindow={vi.fn()}/>);
  expect(screen.getByText('170.5')).toBeTruthy();expect(screen.getByText('1.91')).toBeTruthy();
- expect(screen.getByText('NOT_CALCULATED_IN_PER100_DATA')).toBeTruthy();
- expect(screen.getAllByRole('cell').filter(cell=>cell.textContent==='-')).toHaveLength(4);
- fireEvent.change(screen.getByLabelText('Market period'),{target:{value:'Q1'}});
- await waitFor(()=>expect(screen.queryByText('170.5')).toBeNull());
- expect(screen.getByText('40.5')).toBeTruthy();expect(screen.getByText('Q1 · OVER')).toBeTruthy();
+ expect(screen.queryByText('Fonbet')).toBeNull();expect(screen.queryByText('40.5')).toBeNull();
+});
+
+it('calculates away-team coverage from that team’s own selected game sample',()=>{
+ const quote=(market:string,side:'OVER'|'UNDER',line=85)=>({source:'Fonbet',bookmaker:'Fonbet',market,side,line,odds:1.9,period:'FT',status:'AVAILABLE',quality_reason:null,quote_at:'2026-10-01T10:00:00Z'});
+ const markets={identity:{league_id:100,league:'ACB Liga',season:'2027',game_id:'105405'},status:'CONNECTED',available:true,reason:null,source:'euro_basket_games',version:'v1',as_of:{game_id:'105405',kickoff:null,history_operator:'<'},data:{rows:[quote('team_total_away','OVER'),quote('team_total_away','UNDER'),quote('2PM_team_total_away','OVER',24.5),quote('2PM_team_total_away','UNDER',24.5),quote('2PM_total','OVER',43.5),quote('2PM_total','UNDER',43.5)]}} as unknown as CenterBlock<MarketsData>;
+ const game={league_id:100,league:'ACB Liga',season:'2027',game_id:'105404',game_date:'2026-10-17',side:'away',opponent:'Girona',points:88,opp_points:80,result:'W',ortg:null,drtg:null,pace40:null,off_possessions:null,def_possessions:null,seconds:null,quality:'A',reason_codes:[],basis:'PBP',quarters:{},opponent_quarters:{},counts:{},opponent_counts:{}};
+ const teamForm={identity:markets.identity,status:'CONNECTED',available:true,reason:null,source:'euro_basket_games',version:'v1',as_of:markets.as_of,data:{teams:{home:{team_name:'Girona',history:[],recent_games:[],splits:{}},away:{team_name:'Coruna',history:[game],recent_games:[game],splits:{}}}}} as unknown as CenterBlock<TeamFormData>;
+ render(<LineMarketsSection markets={{data:markets,error:''}} teamForm={{data:teamForm,error:''}} venues={{home:'all',away:'all'}} coverageWindow="season" onCoverageWindow={vi.fn()}/>);
+ const awayCard=screen.getByRole('heading',{name:'Coruna'}).closest('article');
+ expect(awayCard?.textContent).toContain('1/1');
+ expect(awayCard?.textContent).toContain('24.5');
+ expect(screen.getByRole('heading',{name:'Матчевые тоталы'}).closest('article')?.textContent).toContain('43.5');
+});
+
+it('links cross-season Team Form and H2H rows using each stored season',async()=>{
+ const game={league_id:100,league:'ACB Liga',season:'2026',game_id:'104756',game_date:'2026-05-29T18:30:00Z',
+  side:'home',opponent:'Other',points:95,opp_points:90,result:'W',ortg:120,drtg:112.5,pace40:80,
+  off_possessions:79,def_possessions:80,seconds:2400,quality:'A',reason_codes:[],basis:'PBP',quarters:{'1':20},
+  opponent_quarters:{'1':18},counts:{two_pm:20,two_pa:40,three_pm:10,three_pa:25,reb:35,ast:18,tov:12}};
+ const payload={identity:{league_id:100,league:'ACB Liga',season:'2027',game_id:'target'},available:true,status:'CONNECTED',
+  reason:null,source:'euro_basket_games',version:'v1',as_of:{game_id:'target',kickoff:'2026-10-18T10:00:00Z',history_operator:'<'},
+  data:{history_scope:{scope:'ALL_SEASONS_SAME_LEAGUE',league_id:100,league:'ACB Liga',seasons:['2026','2027'],team_identity:'EXACT_CANONICAL_TEAM_NAME'},
+   teams:{home:{team_name:'Girona',history:[game],recent_games:[game],splits:{all:{last5:{overview:{gp:1,wins:1}}}}}},
+   h2h_games:[{league_id:100,league:'ACB Liga',season:'2026',game_id:'104756',game_date:game.game_date,home_team:'Girona',away_team:'Other',
+    home_score:95,away_score:90,home_quarters:{'1':20},away_quarters:{'1':18},result_for_target_home:'W'}],
+   h2h:{available:true,games_available:1,returned:1,limit:10,truncated:false,scope:'ALL_SEASONS_SAME_LEAGUE',reason:null}}};
+ const fetcher=vi.fn(async(_url:string)=>({ok:true,json:async()=>({data:{items:[game],next_offset:null}})}));vi.stubGlobal('fetch',fetcher);
+ const read={data:payload as unknown as CenterBlock<TeamFormData>,error:''};
+ render(<TeamFormSection read={read} league="acb-liga" venues={{home:'all',away:'all'}} onVenueChange={vi.fn()}/>);
+ expect(screen.getAllByRole('link').length).toBe(1);
+ fireEvent.click(screen.getAllByRole('button',{name:/Показать ещё 10/})[0]);
+ await waitFor(()=>expect(screen.getAllByRole('link').length).toBe(2));
+ expect(fetcher.mock.calls[0][0]).toContain('history_only=true');
+ expect(screen.getAllByRole('link').map(link=>link.getAttribute('href'))).toEqual([
+  '/games/acb-liga/2026/104756','/games/acb-liga/2026/104756',
+ ]);
+ expect(screen.getByTestId('h2h').textContent).toContain('Очные встречи');
+});
+
+it('uses Profile V2 AS-OF for top team ratings while keeping historical windows separate',()=>{
+ const historyGame={league_id:100,league:'ACB Liga',season:'2027',game_id:'105395',game_date:'2026-10-10T19:00:00Z',
+  opponent:'Breogan',side:'home',points:89,opp_points:91,result:'L',ortg:109,drtg:111,pace40:80,
+  off_possessions:82,def_possessions:82,seconds:2400,quality:'A',reason_codes:[],basis:'PBP',quarters:{},opponent_quarters:{},counts:{}};
+ const team=(name:string)=>({team_name:name,seasons:['2027'],history:[historyGame],recent_games:[historyGame],
+  splits:{all:{season:{overview:{gp:37,ortg:109,drtg:111,net_rtg:-2,pace40_shared:80,pts:89,opp_pts:91},paired_rates:{}}}}});
+ const teamForm={identity:{league_id:100,league:'ACB Liga',season:'2027',game_id:'105405'},status:'CONNECTED',available:true,
+  reason:null,source:'euro_basket_games',version:'v1',as_of:{game_id:'105405',kickoff:'2026-10-18T10:00:00Z',history_operator:'<'},
+  data:{teams:{home:team('Girona'),away:team('Coruna')},h2h_games:[],h2h:{games_available:0}}} as unknown as CenterBlock<TeamFormData>;
+ const profileTeam={team_name:'Girona',available:true,reason:null,status:'CONNECTED',source:'PROFILE_V2_SNAPSHOT',snapshot_reason:null,
+  overview:{gp:3,games_used:3,ortg:104.1,drtg:125,net_rtg:-20.9,pace40_shared:82,pts:84.7,opp_pts:103.3,two_p_pct:.533,three_p_pct:.316},
+  paired_rates:{ortg:{value:104.1,quality:'A',games_used:3,reason_codes:[]},drtg:{value:125,quality:'A',games_used:3,reason_codes:[]},
+   net_rtg:{value:-20.9,quality:'A',games_used:3,reason_codes:[]},pace40_shared:{value:82,quality:'A',games_used:3,reason_codes:[]}},
+  counts:{},input_game_ids:['105381','105391','105395'],history_cutoff_at:'2026-10-18T13:00:00+03:00',generated_at:null,
+  source_fingerprint:'snapshot',source_snapshot:null};
+ const profile={identity:teamForm.identity,status:'CONNECTED',available:true,reason:null,source:'profile_v2',version:'v2',
+  as_of:teamForm.as_of,data:{teams:{home:profileTeam,away:{...profileTeam,team_name:'Coruna'}},window:'season',side:'all'}} as unknown as CenterBlock<PrematchData>;
+ render(<TeamFormSection read={{data:teamForm,error:''}} homeProfile={{data:profile,error:''}} league="acb-liga"
+  venues={{home:'all',away:'all'}} onVenueChange={vi.fn()}/>);
+
+ const kpis=screen.getByTestId('team-form-home').querySelector('.mc-kpi-table');
+ expect(kpis?.textContent).toContain('104.1');
+ expect(kpis?.textContent).toContain('125.0');
+ expect(kpis?.textContent).toContain('82.0');
+ expect(kpis?.textContent).not.toContain('109.0');
+ expect(screen.getByTestId('team-form-home').querySelector('.mc-window-table')?.textContent).toContain('Season');
+});
+
+it('keeps Season windows and initial Recent Games in the selected season',()=>{
+ const game=(season:string,gameId:string,points:number)=>({league_id:100,league:'ACB Liga',season,game_id:gameId,
+  game_date:season==='2027'?'2026-10-10T19:00:00Z':'2026-05-10T19:00:00Z',opponent:'Opponent',side:'home',
+  points,opp_points:90,result:points>90?'W':'L',ortg:null,drtg:null,pace40:null,off_possessions:null,def_possessions:null,
+  seconds:null,quality:'A',reason_codes:[],basis:'PBP',quarters:{},opponent_quarters:{},counts:{}});
+ const oldGame=game('2026','old',80),currentGame=game('2027','current',100);
+ const team=(name:string)=>({team_name:name,seasons:['2026','2027'],history:[currentGame,oldGame],recent_games:[currentGame,oldGame],splits:{}});
+ const payload={identity:{league_id:100,league:'ACB Liga',season:'2027',game_id:'target'},available:true,status:'CONNECTED',reason:null,
+  source:'euro_basket_games',version:'v1',as_of:{game_id:'target',kickoff:null,history_operator:'<'},data:{teams:{home:team('Home'),away:null},h2h_games:[]}} as unknown as CenterBlock<TeamFormData>;
+ render(<TeamFormSection read={{data:payload,error:''}} league="acb-liga" venues={{home:'all',away:'all'}} onVenueChange={vi.fn()}/>);
+ const home=screen.getByTestId('team-form-home');
+ expect(home.querySelector('.mc-window-table')?.textContent).toContain('100.0');
+ expect(home.querySelector('.mc-window-table')?.textContent).not.toContain('80.0');
+ expect(home.querySelector('.mc-history-table')?.textContent).not.toContain('2026-05-10');
+ expect(home.querySelector('.mc-history-table')?.textContent).toContain('Сезон 2027');
+});
+
+it('shows shot makes over the same team’s attempts and preserves other team/opponent pairs',()=>{
+ const game={league_id:100,league:'ACB Liga',season:'2027',game_id:'105395',game_date:'2026-10-10T19:00:00Z',
+  opponent:'Breogan',side:'away',points:92,opp_points:115,result:'L',ortg:null,drtg:null,pace40:null,
+  off_possessions:null,def_possessions:null,seconds:2400,quality:'C',reason_codes:[],basis:'PBP',quarters:{},opponent_quarters:{},
+  counts:{two_pm:24,two_pa:45,three_pm:8,three_pa:24,reb:40,ast:14,tov:18,fouls:23},
+  opponent_counts:{two_pm:15,two_pa:37,three_pm:10,three_pa:30,reb:38,ast:18,tov:19,fouls:25},markets:[]};
+ const team={team_name:'Girona',seasons:['2027'],history:[game],recent_games:[game],splits:{}};
+ const payload={identity:{league_id:100,league:'ACB Liga',season:'2027',game_id:'105405'},available:true,status:'CONNECTED',
+  reason:null,source:'euro_basket_games',version:'v1',as_of:{game_id:'105405',kickoff:null,history_operator:'<'},
+  data:{teams:{home:team,away:null},h2h_games:[]}} as unknown as CenterBlock<TeamFormData>;
+ render(<TeamFormSection read={{data:payload,error:''}} league="acb-liga" venues={{home:'all',away:'all'}} onVenueChange={vi.fn()}/>);
+ const cells=Array.from(document.querySelectorAll('.mc-history-table tbody tr td')).map(cell=>cell.textContent);
+ expect(cells[17]).toBe('24/45');
+ expect(cells[18]).toBe('8/24');
+ expect(cells[19]).toBe('40/38');
+ expect(cells[20]).toBe('14/18');
+ expect(cells[21]).toBe('18/19');
+ expect(cells[22]).toBe('23/25');
+});
+
+
+it('shows saved Expected and Confirmed projections independently without filling NULL or inventing consensus',()=>{
+ const payload={identity:{league_id:102,league:'Euroleague',season:'2027',game_id:'80'},available:true,status:'CONNECTED',data:{variants:[
+  {source:'calculation_exp',stage:'EXPECTED',models:{m2:{home:90,away:null,total:null}},generated_at:null,roster_basis:'expected'},
+  {source:'calculation_conf',stage:'CONFIRMED',models:{m2:{home:91,away:82,total:173}},generated_at:null,roster_basis:'official_confirmed'}
+ ]}} as unknown as CenterBlock<import('@/lib/per100/types').ModelsData>;
+ render(<CalculationsSection read={{data:payload,error:''}} home="Home" away="Away"/>);
+ expect(screen.getByRole('button',{name:'Подтверждённый состав'}).getAttribute('aria-pressed')).toBe('true');
+ expect(document.querySelector('.mc-calculations-table tbody')?.textContent).toContain('173.0');
+ fireEvent.click(screen.getByRole('button',{name:'Ожидаемый состав'}));
+ const cells=Array.from(document.querySelectorAll('.mc-calculations-table tbody td')).map(x=>x.textContent);
+ expect(cells.slice(0,3)).toEqual(['90.0','-','-']);
+ expect(document.querySelector('.mc-calculations-table tbody')?.textContent).not.toContain('CONSENSUS');
+});
+
+it('reuses all Recent Games columns and exact team shot attempts for H2H',()=>{
+ const game={league_id:100,league:'ACB Liga',season:'2026',game_id:'prior',game_date:'2026-04-01',side:'away',opponent:'Coruna',
+  points:93,opp_points:90,result:'W',quality:'C',reason_codes:[],quarters:{},opponent_quarters:{},counts:{two_pm:24,two_pa:46,three_pm:9,three_pa:25},opponent_counts:{}};
+ const payload={identity:{league_id:100,league:'ACB Liga',season:'2027',game_id:'target'},available:true,status:'CONNECTED',data:{
+  teams:{home:{team_name:'Girona',history:[],recent_games:[],splits:{}}},h2h_games:[game],h2h:{truncated:false,games_available:1}}} as unknown as CenterBlock<TeamFormData>;
+ render(<TeamFormSection read={{data:payload,error:''}} league="acb-liga" venues={{home:'all',away:'all'}} onVenueChange={vi.fn()}/>);
+ const table=screen.getByTestId('h2h').querySelector('.mc-history-table');
+ expect(table?.querySelectorAll('thead th')).toHaveLength(23);
+ expect(table?.textContent).toContain('Off/Def s');expect(table?.textContent).toContain('24/46');expect(table?.textContent).toContain('Сезон 2026');
+});
+
+
+it('exposes numeric D source metrics and explicit NULL in the saved-metrics disclosure',async()=>{
+ const game={league_id:100,league:'ACB Liga',season:'2027',game_id:'prior',game_date:'2026-10-01',side:'home',opponent:'Other',
+  points:90,opp_points:80,result:'W',quality:'D',reason_codes:[],quarters:{},opponent_quarters:{},counts:{},
+  saved_metrics:{pbp:{OffRtg:123.456789,Pace:null}},saved_metric_quality:{'PBP.OffRtg':'D'}};
+ const payload={identity:{league_id:100,league:'ACB Liga',season:'2027',game_id:'target'},available:true,status:'CONNECTED',data:{
+  teams:{home:{team_name:'Home',history:[game],recent_games:[game],splits:{}}},h2h_games:[]}} as unknown as CenterBlock<TeamFormData>;
+ render(<TeamFormSection read={{data:payload,error:''}} league="acb-liga" venues={{home:'all',away:'all'}} onVenueChange={vi.fn()}/>);
+ const detail=screen.getByText('Все сохранённые расчётные метрики этих игр').closest('details') as HTMLDetailsElement;
+ await act(async()=>{detail.open=true;fireEvent(detail,new Event('toggle'))});
+ await screen.findByText('123.456789');
+ expect(detail.textContent).toContain('D');
+ const values=Array.from(detail.querySelectorAll('tbody tr')).map(r=>r.textContent);
+ expect(values.some(text=>text?.includes('Pace—'))).toBe(true);
 });

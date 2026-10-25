@@ -1,10 +1,9 @@
 "use client";
-import {useEffect,useState,type ReactNode} from 'react';
+import {Fragment,useEffect,useState,type ReactNode} from 'react';
 import Link from 'next/link';
 import {asNumber} from '@/lib/matchUtils';
 import {formatNum} from '@/lib/api';
-import {StatusPill} from '@/components/StatusPill';
-import type {CenterBlock,ReadState,PrematchData,CenterProfile,TeamFormData,MarketsData,MarketQuote,ModelsData,Projection,PlayersData,ResultData,SignalData} from '@/lib/per100/types';
+import type {CenterBlock,ReadState,PrematchData,CenterProfile,TeamFormData,HistoryGame,MarketsData,MarketQuote,ModelsData,PlayersData,ResultData,SignalData,HistoryPage,SavedModel} from '@/lib/per100/types';
 import {useLocale} from './Per100Shell';
 
 // Share in-flight reads across Strict Mode mounts, using the complete URL key.
@@ -46,6 +45,8 @@ export function SourceReason({reason}:{reason:string|null|undefined}){
   NO_PUBLISHED_RECOMMENDATIONS:['В разрешённом источнике нет опубликованных рекомендаций.','No published recommendations in the allowed source.'],
   NO_SIGNALS_IN_PER100_DATA:['В per100_data нет сигналов для этого матча.','No signals for this game in per100_data.'],
   GAME_NOT_FINISHED:['Итоговая статистика ещё не опубликована.','Final statistics are not published yet.'],
+  NO_COMPLETED_TEAM_HISTORY_IN_LEAGUE:['В этой лиге нет завершённых матчей команд до даты целевой игры.','No completed team games in this league before the target game.'],
+  NO_PRIOR_HEAD_TO_HEAD_GAMES_IN_LEAGUE:['До даты матча в доступных сезонах этой лиги нет завершённых очных игр.','No completed head-to-head games are available in this league before the target game.'],
  };
  const words=reason?descriptions[reason]:null;return <><p>{words?t(...words):reason||'—'}</p>{reason&&<small className="small">{reason}</small>}</>;
 }
@@ -69,40 +70,209 @@ function ProfileCard({profile:p}:{profile:CenterProfile}){
  return <div className="panel" data-testid="team-profile-card"><div className="panel-head"><h3>{p.team_name}</h3><span className="tag">GP {value(o.gp,0)}</span></div>{!p.available?<SourceReason reason={p.reason}/>:<><div className="stats-grid per100-metrics">{[['ortg','ORtg'],['drtg','DRtg'],['net_rtg','NetRtg'],['pace40_shared','Pace40 shared']].map(([key,label])=><div className="kpi" key={key} title={JSON.stringify(p.paired_rates[key])}><div className="key">{label}</div><div className="value">{value(o[key])}</div><div className="small">{p.paired_rates[key]?.quality||'—'} · N={p.paired_rates[key]?.games_used??o.games_used} · {t('суммы числителей / знаменателей','pooled numerators / denominators')}</div></div>)}</div><div className="stats-grid per100-metrics" style={{marginTop:12}}>{[['pts','PPG'],['opp_pts','Opp PPG'],['two_p_pct','2PT%'],['three_p_pct','3PT%']].map(([key,label])=><div className="kpi" key={key}><div className="key">{label}</div><div className="value">{key.endsWith('_pct')?pct(o[key]):value(o[key])}</div></div>)}</div>{['efg_pct','ts_pct','orb_pct','ftr','ast_tov','tov_per100'].some(k=>o[k]!=null)&&<p className="small">{[['efg_pct','eFG%'],['ts_pct','TS%'],['orb_pct','ORB%'],['ftr','FTr'],['ast_tov','AST/TOV'],['tov_per100','TOV/100']].filter(([key])=>o[key]!=null).map(([key,label])=>`${label} ${key.endsWith('_pct')?pct(o[key]):value(o[key])}`).join(' · ')}</p>}<p className="small">{p.source==='PROFILE_V2_SNAPSHOT'?'Profile V2':t('AS-OF из сохранённых канонических статистик','AS-OF from saved canonical statistics')} · {String(o.basis||'—')}</p><details><summary className="small">{t('Источник, выборка и актуальность','Source, sample and freshness')}</summary><p className="small">AS-OF: {date(p.history_cutoff_at)} · {p.input_game_ids.join(', ')}</p><p className="small">{p.snapshot_reason||'COMPLETE_TO_KICKOFF'} · {p.source_fingerprint.slice(0,16)}</p>{p.source_snapshot&&<pre className="per100-uid small" style={{whiteSpace:'pre-wrap',maxHeight:240,overflow:'auto'}}>{JSON.stringify(p.source_snapshot,null,2)}</pre>}</details></>}</div>;
 }
 
-export function MarketHero({read}:{read:ReadState<CenterBlock<MarketsData>>}){
- const {t}=useLocale();const rows=read.data?.data.rows.filter(r=>r.source==='Fonbet'&&r.period==='FT'&&['moneyline','handicap','total','team_total_home','team_total_away'].includes(r.market))||[];
- if(!rows.length)return null;
- return <section className="panel section" data-testid="market-hero"><div className="panel-head"><strong>Fonbet · {t('Последняя сохранённая линия','Last saved line')}</strong><span className="tag">{rows[0].freshness} · {date(rows[0].quote_at)}</span></div><div className="pillbar">{rows.map((r,index)=><span className="tag" key={index}>{r.market} {r.side} {r.line??''} · {value(r.odds,2)}</span>)}</div></section>;
+export type Venue='all'|'home'|'away';
+export type MarketWindow='season'|'last3'|'last5'|'last10';
+const outcomeSide=(side:string)=>{const s=side.toUpperCase();return ['HOME','1'].includes(s)?'HOME':['AWAY','2'].includes(s)?'AWAY':['OVER','O'].includes(s)?'OVER':['UNDER','U'].includes(s)?'UNDER':s};
+function marketKind(raw:string){
+ const k=raw.toLowerCase().replace(/[^a-z0-9]/g,'');
+ if(k.includes('moneyline')||k==='winner'||k==='1x2')return'moneyline';
+ if(k.includes('handicap')||k==='spread')return'handicap';
+ const two=k.includes('2points')||k.includes('twopoints')||k.includes('two')||k.startsWith('2pm')||k.includes('fg2m');
+ const three=k.includes('3points')||k.includes('threepoints')||k.includes('three')||k.startsWith('3pm')||k.includes('fg3m');
+ const isHome=k.includes('teamtotalhome')||k.endsWith('it1');const isAway=k.includes('teamtotalaway')||k.endsWith('it2');
+ if(two)return isHome?'two_home':isAway?'two_away':k.includes('total')?'two_total':'unknown';
+ if(three)return isHome?'three_home':isAway?'three_away':k.includes('total')?'three_total':'unknown';
+ if(k==='teamtotalhome'||k==='itt1')return'team_total_home';
+ if(k==='teamtotalaway'||k==='itt2')return'team_total_away';
+ if(k==='total'||k==='totals'||k==='gametotal')return'total';
+ return'unknown';
 }
-
-function modelValue(model:Projection|null|undefined,row:MarketQuote){
- if(!model||row.period!=='FT')return null;
- if(row.market==='total')return model.total;
- if(row.market==='team_total_home')return model.home;
- if(row.market==='team_total_away')return model.away;
- if(row.market==='handicap'&&model.home!=null&&model.away!=null)return row.side==='AWAY'?model.away-model.home:model.home-model.away;
+function marketSourceRows(rows:MarketQuote[],kind:string,side?:string){
+ const candidates=rows.filter(r=>r.period.toUpperCase()==='FT'&&marketKind(r.market)===kind&&r.status!=='DATA_QUALITY_BLOCKED'&&r.quality_reason==null&&(!side||outcomeSide(r.side)===outcomeSide(side)));
+ for(const source of ['Fonbet','OddsPortal']){
+  const subset=candidates.filter(r=>r.source===source);if(!subset.length)continue;
+  const books=new Set(subset.map(r=>r.bookmaker));if(source==='OddsPortal'&&books.size!==1)continue;
+  return subset;
+ }
+ return [];
+}
+function marketQuote(rows:MarketQuote[],kind:string,side:string){
+ const wanted=outcomeSide(side);const options=marketSourceRows(rows,kind,wanted);
+ const unique=[...new Map(options.map(r=>[`${r.line??'na'}:${r.odds??'na'}:${r.bookmaker}`,r])).values()];
+ return unique.length===1?unique[0]:null;
+}
+function latestUpdate(rows:MarketQuote[],field:'quote_at'|'fetched_at'='quote_at'){
+ const dates=rows.map(r=>r[field]).filter((v):v is string=>Boolean(v)).map(v=>new Date(v)).filter(d=>Number.isFinite(d.getTime()));
+ return dates.sort((a,b)=>b.getTime()-a.getTime())[0]||null;
+}
+function formatMSK(d:Date|null,lang:'ru'|'en'){
+ return d?`${new Intl.DateTimeFormat(lang==='ru'?'ru-RU':'en-GB',{hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false,timeZone:'Europe/Moscow'}).format(d)} MSK`:null;
+}
+function sampleGames(team:TeamFormData['teams']['home']|undefined,venue:Venue,window:MarketWindow,season?:string){
+ const rows=team?.history||team?.recent_games||[];const seasonRows=season?rows.filter(g=>g.season===season):rows;const filtered=seasonRows.filter(g=>venue==='all'||g.side===venue);
+ return window==='season'?filtered:filtered.slice(0,Number(window.replace('last','')));
+}
+function historyValue(g:HistoryGame,kind:string){
+ const own=g.counts||{},opp=g.opponent_counts||{};
+ if(kind==='points')return g.points;
+ if(kind==='it')return g.points;
+ if(kind==='total')return g.points==null||g.opp_points==null?null:g.points+g.opp_points;
+ if(kind==='margin')return g.points==null||g.opp_points==null?null:g.points-g.opp_points;
+ if(kind==='two_home')return own.two_pm;
+ if(kind==='three_home')return own.three_pm;
+ if(kind==='two_total')return own.two_pm==null||opp.two_pm==null?null:own.two_pm+opp.two_pm;
+ if(kind==='three_total')return own.three_pm==null||opp.three_pm==null?null:own.three_pm+opp.three_pm;
  return null;
 }
-
-// Same WNBA Match Center structure: model board, main/period markets, provenance.
-export function LineMarketsSection({markets,models}:{markets:ReadState<CenterBlock<MarketsData>>;models:ReadState<CenterBlock<ModelsData>>}){
- const {t}=useLocale();const [source,setSource]=useState('Fonbet');const [period,setPeriod]=useState('FT');const [page,setPage]=useState(0);const [variant,setVariant]=useState(0);
- const rows=markets.data?.data.rows||[];const sources=[...new Set(rows.map(r=>r.source))];const selected=sources.includes(source)?source:sources[0];
- const periods=[...new Set(rows.filter(r=>r.source===selected).map(r=>r.period))];const chosenPeriod=periods.includes(period)?period:periods[0];
- const filtered=rows.filter(r=>r.source===selected&&r.period===chosenPeriod);const current=models.data?.data.variants[variant];
- useEffect(()=>setPage(0),[selected,chosenPeriod]);
- return <section className="panel section" data-testid="line-markets"><div className="panel-head"><h2>Line Markets</h2><StatusPill label={markets.data?.status||'LOADING'}/></div>
- <Load read={models}>{block=>block.available?<><div className="pillbar">{block.data.variants.map((v,index)=><button key={v.source} onClick={()=>setVariant(index)} className={index===variant?'active':''}>{v.stage}</button>)}</div><div className="stats-grid per100-metrics">{Object.entries(current?.models||{}).filter(([,p])=>p).map(([name,p])=><div className="kpi" key={name}><div className="key">{name.toUpperCase()}</div><div className="value">{value(p?.total)}</div><span className="small">{value(p?.home)} : {value(p?.away)}</span></div>)}</div><p className="small">{current?.source} · {current?.version||'VERSION_UNKNOWN'} · {date(current?.generated_at)} · roster: {current?.roster_basis||'UNKNOWN'}</p></>:<div className="empty"><SourceReason reason={block.reason}/></div>}</Load>
- <Load read={markets}>{block=>!block.available?<div className="empty"><SourceReason reason={block.reason}/></div>:<><div className="filters"><select aria-label="Market source" value={selected} onChange={e=>setSource(e.target.value)}>{sources.map(s=><option key={s}>{s}</option>)}</select><select aria-label="Market period" value={chosenPeriod} onChange={e=>setPeriod(e.target.value)}>{periods.map(p=><option key={p}>{p}</option>)}</select><span className="small">{filtered.length} {t('котировок','quotes')}</span></div>{block.data.fonbet.status!=='CONNECTED'&&<div className="small"><SourceReason reason={block.data.fonbet.reason}/></div>}<div className="table-scroll"><table className="per100-match-table"><thead><tr>{['Market','Period / Side','Line','Odds','M2','M4','Consensus','Edge','Status','Source / freshness'].map(x=><th key={x}>{x}</th>)}</tr></thead><tbody>{filtered.slice(page*50,page*50+50).map((r,index)=><tr key={`${page}:${index}`}><td>{r.market}</td><td>{r.period} · {r.side}</td><td>{value(r.line)}</td><td>{value(r.odds,2)}</td><td>{value(modelValue(current?.models.m2,r))}</td><td>{value(modelValue(current?.models.m4,r))}</td><td>{value(modelValue(current?.models.consensus,r))}</td><td title={r.edge_reason}>{value(r.edge)}</td><td>{r.status||'LINE_ONLY'}</td><td style={{whiteSpace:'normal',minWidth:150,maxWidth:220}}>{r.source} · {r.bookmaker}{r.quality_reason&&<><br/><span className="small">{r.status} · {t('Сторона и знак форы не сохранены; O/U — исходные обозначения провайдера.','Team side and handicap sign are not stored; O/U are raw provider labels.')}</span></>}<br/><span className="small">{r.freshness} · {r.snapshot_kind}<br/>{r.quote_at?date(r.quote_at):t('Время котировки неизвестно; архив получен ','Quote time unknown; archive fetched ')+date(r.fetched_at)}</span></td></tr>)}</tbody></table></div><div className="filters"><button className="btn" disabled={!page} onClick={()=>setPage(p=>p-1)}>←</button><span>{page+1} / {Math.max(1,Math.ceil(filtered.length/50))}</span><button className="btn" disabled={(page+1)*50>=filtered.length} onClick={()=>setPage(p=>p+1)}>→</button></div></>}</Load>
- </section>;
+function hitCount(games:HistoryGame[],kind:string,line:number|null){
+ if(line==null)return{over:0,under:0,push:0,n:0,cover:0};
+ const vals=games.map(g=>kind==='spread'?((historyValue(g,'margin')??NaN)+line):historyValue(g,kind)).filter((v):v is number=>v!=null&&Number.isFinite(v));
+ return{over:vals.filter(v=>v>line).length,under:vals.filter(v=>v<line).length,push:vals.filter(v=>v===line).length,
+  cover:vals.filter(v=>kind==='spread'?v>0:v>line).length,n:vals.length};
+}
+function rowsBeforeKickoff(rows:MarketQuote[],kickoff:string|null|undefined){
+ if(!kickoff)return rows;
+ const end=new Date(kickoff).getTime();if(!Number.isFinite(end))return rows;
+ return rows.filter(r=>r.source!=='Fonbet'||!r.quote_at||new Date(r.quote_at).getTime()<end);
+}
+export function MarketHero({read,side,kickoff}:{read:ReadState<CenterBlock<MarketsData>>;side:'HOME'|'AWAY';kickoff?:string|null}){
+ const rows=rowsBeforeKickoff(read.data?.data.rows||[],kickoff);const quote=marketQuote(rows,'moneyline',side);
+ return <span className="mc-moneyline-odd" aria-label={`${side} moneyline odds`}>{quote?value(quote.odds,2):'—'}</span>;
 }
 
-export function TeamFormSection({base,league,season}:{base:string;league:string;season:string}){
- const {t}=useLocale();const read=useRead<CenterBlock<TeamFormData>>(`${base}/team-form`);const [window,setWindow]=useState('last5');const [side,setSide]=useState('all');
- return <section className="section" data-testid="team-form"><div className="section-head"><h2>Team Form</h2><div className="filters"><select aria-label="Form window" value={window} onChange={e=>setWindow(e.target.value)}>{[['last3','L3'],['last5','L5'],['last10','L10'],['season','Season']].map(([v,label])=><option key={v} value={v}>{label}</option>)}</select><select aria-label="Form venue" value={side} onChange={e=>setSide(e.target.value)}>{['all','home','away'].map(v=><option key={v}>{v}</option>)}</select></div></div><Load read={read}>{block=>!block.available?<div className="panel"><SourceReason reason={block.reason}/></div>:Object.entries(block.data.teams).map(([s,team])=>{
-  const profile=team.splits[side]?.[window]?.overview||{};const all=team.history||team.recent_games;const venue=all.filter(g=>side==='all'||g.side===side);const limit=window==='season'?venue.length:Number(window.replace('last',''));const games=venue.slice(0,limit);
-  return <div className="panel section" key={s}><div className="panel-head"><h3>{team.team_name}</h3><span className="tag">GP {value(profile.gp,0)} · {t('Победы','Wins')} {value(profile.wins,0)}</span></div><p>PPG {value(profile.pts)} · Opp {value(profile.opp_pts)} · ORtg {value(profile.ortg)} · DRtg {value(profile.drtg)} · Net {value(profile.net_rtg)} · Pace40 {value(profile.pace40_shared)}</p><div className="table-scroll"><table className="per100-match-table"><thead><tr>{['Date','H/A','Opponent','Score','W/L','ORtg','DRtg','Net','Pace40','2P','3P','REB / AST / TOV','Q1–Q4','Quality'].map(x=><th key={x}>{x}</th>)}</tr></thead><tbody>{games.map(g=><tr key={g.game_id}><td><Link href={`/games/${league}/${season}/${g.game_id}`}>{date(g.game_date)} · #{g.game_id}</Link></td><td>{g.side}</td><td>{g.opponent}</td><td>{value(g.points,0)}:{value(g.opp_points,0)}</td><td>{g.result}</td><td>{value(g.ortg)}</td><td>{value(g.drtg)}</td><td>{g.ortg!=null&&g.drtg!=null?value(g.ortg-g.drtg):'—'}</td><td>{value(g.pace40)}</td><td>{value(g.counts.two_pm,0)}/{value(g.counts.two_pa,0)}</td><td>{value(g.counts.three_pm,0)}/{value(g.counts.three_pa,0)}</td><td>{value(g.counts.reb,0)} / {value(g.counts.ast,0)} / {value(g.counts.tov,0)}</td><td>{Object.keys(g.quarters).map(q=>`Q${q} ${g.quarters[q]??'—'}:${g.opponent_quarters[q]??'—'}`).join(' · ')}</td><td title={g.reason_codes.join(', ')}>{g.quality} · {value(g.off_possessions,0)}/{value(g.def_possessions,0)} poss</td></tr>)}</tbody></table></div>{!games.length&&<SourceReason reason="NO_COMPLETED_GAMES_BEFORE_KICKOFF"/>}</div>;
- })}</Load></section>;
+function MarketTable({rows,entries,shared,teams,teamGames}:{rows:MarketQuote[];entries:Array<{label:string;kind:string;side?:'HOME'|'AWAY';coverageKind:string}>;shared?:boolean;teams?:Array<{name:string;games:HistoryGame[]}>;teamGames?:HistoryGame[]}){
+ const {t}=useLocale();
+ const quoteFor=(kind:string,side:string)=>marketQuote(rows,kind,side);
+ const oddsText=(q:MarketQuote|null)=>q?.odds==null?'—':value(q.odds,2);
+ const countText=(kind:string,line:number|null,side:string,teamGames?:HistoryGame[])=>{
+  if(shared&&teams){return <span className="mc-shared-count" title={teams.map(x=>x.name).join(' · ')}>{teams.map(team=>{const c=hitCount(team.games,kind,line);const initials=team.name.trim().split(/\s+/).map(x=>x[0]).join('').slice(0,2).toUpperCase();return <span key={team.name}>{initials} <b>{c.n?`${side==='OVER'?c.over:c.under}/${c.n}`:'—'}</b></span>})}</span>}
+  const c=hitCount(teamGames||[],kind,line);return c.n?`${side==='OVER'?c.over:c.under}/${c.n}`:'—';
+ };
+ return <div className="mc-table-scroll"><table className="mc-market-table"><thead><tr>{[t('Рынок','Market'),t('Линия','Line'),t('Больше · кф','Over · odds'),t('Меньше · кф','Under · odds')].map(label=><th key={label}>{label}</th>)}</tr></thead><tbody>{entries.map(entry=>{
+  const qOver=quoteFor(entry.kind,'OVER');let qUnder=quoteFor(entry.kind,'UNDER');
+  if(qOver&&qUnder&&qOver.line!==qUnder.line)qUnder=null;
+  const spread=entry.kind==='handicap';const spreadQuote=quoteFor('handicap',entry.side||'HOME');
+  const line=spread?spreadQuote?.line??null:qOver?.line??qUnder?.line??null;
+  const games=entry.side?teamGames||[]:[];
+  const marketLabel=entry.label==='Spread'?t('Фора','Spread'):entry.label==='Total'?t('Итого','Total'):entry.label;
+  if(spread){const c=hitCount(games,'spread',line);return <tr key={entry.label}><th scope="row">{marketLabel}</th><td>{line==null?'—':`${line>0?'+':''}${value(line)}`}</td><td colSpan={2}><span className="mc-spread-cover">{t('Покрытие','Cover')} <b>{c.n?`${c.cover}/${c.n}`:'—'}</b><span>{oddsText(spreadQuote)}</span></span></td></tr>}
+  const totalLine=line;const overCount=countText(entry.coverageKind,totalLine,'OVER',games);const underCount=countText(entry.coverageKind,totalLine,'UNDER',games);
+  const quoteCell=(count:ReactNode,q:MarketQuote|null)=> <span className="mc-market-quote"><b className="mc-hit-count">{count}</b><span>{oddsText(q)}</span></span>;
+  return <tr key={entry.label}><th scope="row">{marketLabel}</th><td>{totalLine==null?'—':value(totalLine)}</td><td>{quoteCell(overCount,qOver)}</td><td>{quoteCell(underCount,qUnder)}</td></tr>;
+ })}</tbody></table></div>;
+}
+
+export function LineMarketsSection({markets,teamForm,venues,coverageWindow,onCoverageWindow,kickoff,homeTeam,awayTeam}:{markets:ReadState<CenterBlock<MarketsData>>;teamForm:ReadState<CenterBlock<TeamFormData>>;venues:Record<'home'|'away',Venue>;coverageWindow:MarketWindow;onCoverageWindow:(v:MarketWindow)=>void;kickoff?:string|null;homeTeam?:string;awayTeam?:string}){
+ const {t,lang}=useLocale();const rows=rowsBeforeKickoff(markets.data?.data.rows||[],kickoff);const data=teamForm.data?.data;const season=markets.data?.identity.season||teamForm.data?.identity.season;
+ const home=sampleGames(data?.teams.home,venues.home,coverageWindow,season),away=sampleGames(data?.teams.away,venues.away,coverageWindow,season);
+ const hName=data?.teams.home.team_name||homeTeam||t('Домашняя команда','Home team');
+ const aName=data?.teams.away.team_name||awayTeam||t('Гостевая команда','Away team');
+ const update=formatMSK(latestUpdate(rows),lang);
+ const fetched=formatMSK(latestUpdate(rows,'fetched_at'),lang);
+ const seasonGames=(team:TeamFormData['teams']['home']|undefined,venue:Venue)=>sampleGames(team,venue,'season',season);
+ const minimum=Math.min(seasonGames(data?.teams.home,venues.home).length,seasonGames(data?.teams.away,venues.away).length);
+ const windows:Array<[MarketWindow,string]>=[['season',t('Сезон','Season')],...[3,5,10].filter(n=>minimum>=n).map(n=>[`last${n}` as MarketWindow,t(`Посл. ${n}`,`Last ${n}`)] as [MarketWindow,string])];
+ const homeMarketRows=rows,awayMarketRows=rows;
+ return <section className="panel section mc-line-markets" data-testid="line-markets"><div className="mc-line-toolbar"><h2>{t('Котировки и покрытие','Line markets and coverage')}</h2><div className="mc-line-tools"><span>{update?t(`Обновлено ${update}`,`Updated ${update}`):fetched?t(`Получено ${fetched} · время обновления не передано`,`Captured ${fetched} · quote update time unavailable`):t('Время обновления не записано','Update time not recorded')}</span><label><span>{t('Покрытие','Coverage')}</span><select aria-label="Coverage window" value={coverageWindow} onChange={e=>onCoverageWindow(e.target.value as MarketWindow)}>{windows.map(([v,label])=><option value={v} key={v}>{label}</option>)}</select></label></div></div>
+  {markets.error?<div className="empty" role="alert">{t('Котировки не удалось загрузить','Markets could not be loaded')}: HTTP {markets.error}</div>:!markets.data?<p role="status">{t('Загрузка котировок…','Loading markets…')}</p>:<>
+   {!markets.data.available&&<div className="empty" role="status">{t('Для этого матча нет однозначно подтверждённых котировок.','No unambiguous verified quotes are available for this game.')}</div>}
+   {!teamForm.data&&!teamForm.error&&<p className="mc-coverage-status" role="status">{t('Загрузка истории для расчёта покрытия…','Loading history for coverage…')}</p>}
+   {teamForm.error&&<div className="empty" role="status">{t('Котировки загружены, но историю для покрытия получить не удалось','Quotes loaded, but historical coverage could not be loaded')}: HTTP {teamForm.error}</div>}
+   <div className="mc-market-cards">
+    {[{name:hName,side:'HOME' as const,games:home,entries:[{label:'Spread',kind:'handicap',side:'HOME' as const,coverageKind:'spread'},{label:'IT',kind:'team_total_home',side:'HOME' as const,coverageKind:'points'},{label:'2P',kind:'two_home',side:'HOME' as const,coverageKind:'two_home'},{label:'3P',kind:'three_home',side:'HOME' as const,coverageKind:'three_home'}]},{name:aName,side:'AWAY' as const,games:away,entries:[{label:'Spread',kind:'handicap',side:'AWAY' as const,coverageKind:'spread'},{label:'IT',kind:'team_total_away',side:'AWAY' as const,coverageKind:'points'},{label:'2P',kind:'two_away',side:'AWAY' as const,coverageKind:'two_home'},{label:'3P',kind:'three_away',side:'AWAY' as const,coverageKind:'three_home'}]}].map(team=><article className="mc-market-card" key={team.side}><h3>{team.name}</h3><MarketTable rows={team.side==='HOME'?homeMarketRows:awayMarketRows} entries={team.entries} teamGames={team.games}/></article>)}
+    <article className="mc-market-card mc-game-markets"><h3>{t('Матчевые тоталы','Game totals')}</h3><MarketTable rows={rows} shared teams={[{name:hName,games:home},{name:aName,games:away}]} entries={[{label:'Total',kind:'total',coverageKind:'total'},{label:'2P',kind:'two_total',coverageKind:'two_total'},{label:'3P',kind:'three_total',coverageKind:'three_total'}]}/></article>
+   </div>
+  </>}
+  </section>;
+}
+
+const mean=(xs:Array<number|null|undefined>)=>{const a=xs.filter((x):x is number=>x!=null&&Number.isFinite(x));return a.length?a.reduce((s,x)=>s+x,0)/a.length:null};
+const sd=(xs:Array<number|null|undefined>)=>{const a=xs.filter((x):x is number=>x!=null&&Number.isFinite(x));if(a.length<2)return null;const m=a.reduce((s,x)=>s+x,0)/a.length;return Math.sqrt(a.reduce((s,x)=>s+(x-m)**2,0)/(a.length-1));};
+const dateOnly=(s:string|null|undefined)=>s?String(s).slice(0,10):'—';
+const paired=(own:number|null|undefined,opp:number|null|undefined)=>`${value(own,0)}/${value(opp,0)}`;
+const pctValue=(x:number|null|undefined)=>x==null?'—':`${value(x*100)}%`;
+const signed=(x:number)=>`${x>0?'+':''}${value(x)}`;
+function windowsFor(games:HistoryGame[]){return [...[3,5,10].filter(n=>games.length>=n).map(n=>[`Last ${n}`,games.slice(0,n)] as [string,HistoryGame[]]),...(games.length?[['Season',games] as [string,HistoryGame[]]]:[])];}
+function periodPairs(g:HistoryGame,keys:string[]):{team:number;opp:number}|null{const own=keys.map(k=>g.quarters[k]),opp=keys.map(k=>g.opponent_quarters[k]);if(own.some(v=>v==null)||opp.some(v=>v==null))return null;const teamValues=own as number[],oppValues=opp as number[];return{team:teamValues.reduce((s,v)=>s+v,0),opp:oppValues.reduce((s,v)=>s+v,0)};}
+function periodSummary(games:HistoryGame[],keys:string[]){const pairs=games.map(g=>periodPairs(g,keys)).filter((x):x is {team:number;opp:number}=>x!==null);const stats=[['Team',pairs.map(x=>x.team)],['Opp',pairs.map(x=>x.opp)],['Total',pairs.map(x=>x.team+x.opp)]] as const;return{n:pairs.length,stats};}
+const colTips:Record<string,[string,string]>={
+ PF:['Очки выбранной команды за матч.','Points scored by the selected team.'],PA:['Очки соперника за матч.','Opponent points per game.'],Total:['Сумма очков обеих команд.','Combined points by both teams.'],Margin:['Очки команды минус очки соперника.','Team points minus opponent points.'],
+ '2PM/A':['Реализованные / выполненные двухочковые броски.','Two-point makes / attempts.'],'3PM/A':['Реализованные / выполненные трёхочковые броски.','Three-point makes / attempts.'],'Opp 2PM/A':['Двухочковые броски соперника: попадания / попытки.','Opponent two-point makes / attempts.'],'Opp 3PM/A':['Трёхочковые броски соперника: попадания / попытки.','Opponent three-point makes / attempts.'],OREB:['Подборы в нападении выбранной команды.','Offensive rebounds by the selected team.'],DREB:['Подборы в защите выбранной команды.','Defensive rebounds by the selected team.'],REB:['Все подборы выбранной команды.','Total rebounds by the selected team.'],'Opp OREB':['Подборы соперника в нападении.','Opponent offensive rebounds.'],'Opp DREB':['Подборы соперника в защите.','Opponent defensive rebounds.'],'Opp REB':['Все подборы соперника.','Opponent total rebounds.'],AST:['Результативные передачи.','Assists.'],TOV:['Потери мяча.','Turnovers.'],Fouls:['Персональные фолы.','Personal fouls.'],
+ Date:['Дата матча из сохранённой записи.','Game date from the saved record.'],Side:['Площадка относительно выбранной команды.','Venue from the selected team’s perspective.'],Opponent:['Соперник в этой игре.','Opponent in this game.'],Score:['Счёт выбранной команды и соперника.','Selected team score and opponent score.'],Win:['W — победа, L — поражение, P — ничья.','W = win, L = loss, P = tie.'],12:['Сохранённый коэффициент на победу команды.','Saved moneyline odds for the team.'],Pace:['Готовое значение dual_metrics_v3.pbp.Pace.','Saved dual_metrics_v3.pbp.Pace value.'],'Off/Def s':['Среднее число секунд на атакующее / защитное владение из PBP.','Saved PBP mean offensive / defensive possession seconds.'],Spread:['Фора команды; число в скобках — результат минус линия.','Team handicap; the value in brackets is result minus line.'],IT:['Индивидуальный тотал; в скобках — очки минус линия.','Team total; value in brackets is points minus line.'],Q1:['Очки Q1: Team / Opp / Total; итог, среднее, минимум и максимум.','Q1 points: Team / Opp / Total; mean, min and max.'],Q2:['Очки Q2: Team / Opp / Total; итог, среднее, минимум и максимум.','Q2 points: Team / Opp / Total; mean, min and max.'],H1:['Q1 + Q2: Team / Opp / Total.','Q1 + Q2: Team / Opp / Total.'],Q3:['Очки Q3: Team / Opp / Total; итог, среднее, минимум и максимум.','Q3 points: Team / Opp / Total; mean, min and max.'],Q4:['Очки Q4: Team / Opp / Total; итог, среднее, минимум и максимум.','Q4 points: Team / Opp / Total; mean, min and max.'],H2:['Q3 + Q4: Team / Opp / Total.','Q3 + Q4: Team / Opp / Total.']};
+function TipHead({label,description}:{label:string;description?:[string,string]}){const {t}=useLocale();const tip=description||colTips[label];return <th title={tip?t(...tip):label}>{label}</th>}
+function formatQuoteDelta(g:HistoryGame,kind:string,q:MarketQuote|null){
+ if(!q)return <span className="mc-market-dash">—</span>;const line=q.line;const title=q.quote_at?`${tDate(q.quote_at)}`:q.pre_game_verified===false?'Quote time unavailable':'';
+ if(kind==='ml')return <span title={title}>{value(q.odds,2)}</span>;
+ if(line==null)return <span className="mc-market-dash">—</span>;
+ const actual=kind==='spread'?historyValue(g,'margin'):kind==='it'?g.points:historyValue(g,'total');if(actual==null)return <span title={title}>{value(line)}</span>;
+ const delta=kind==='spread'?actual+line:actual-line;return <span title={title}>{kind==='spread'?signed(line):value(line)} <b className={`mc-delta ${delta>0?'positive':delta<0?'negative':'zero'}`}>({signed(delta)})</b></span>;
+}
+function tDate(stamp:string){return new Date(stamp).toLocaleString();}
+function RecentTable({games,league}:{games:HistoryGame[];league:string}){
+ const {t}=useLocale();
+ const labels=['Date','Side','Opponent','Score','Win','12','Pace','Off/Def s','Spread','IT','Total','Q1','Q2','H1','Q3','Q4','H2','2PM/A','3PM/A','REB','AST','TOV','Fouls'];
+ const tips=labels.map(label=><TipHead key={label} label={label} description={label==='Pace'&&games[0]?.league_id===20?['Общий темп на 40 минут: обе стороны точных PBP-владений и игровое время. Атакующий Pace и Pace48 не подставляются.','Shared possessions per 40 minutes from exact offensive/defensive PBP counts and court seconds; no offensive Pace or Pace48 substitution.']:undefined}/>);
+ const quarter=(g:HistoryGame,keys:string[])=>{const p=periodPairs(g,keys);if(!p)return '—';const res=p.team>p.opp?'W':p.team<p.opp?'L':'P';return <span>{p.team}-{p.opp} <b className={`mc-outcome ${res.toLowerCase()}`}>{res}</b></span>};
+ return <div className="mc-table-scroll"><table className="mc-history-table"><thead><tr>{tips}</tr></thead><tbody>{games.map((g,index)=>{
+  const qs=g.markets||[];const ownSide=g.side==='home'?'HOME':'AWAY';const ml=marketQuote(qs,'moneyline',ownSide);const spread=marketQuote(qs,'handicap',ownSide);const it=marketQuote(qs,g.side==='home'?'team_total_home':'team_total_away','OVER')||marketQuote(qs,g.side==='home'?'team_total_home':'team_total_away','UNDER');const total=marketQuote(qs,'total','OVER')||marketQuote(qs,'total','UNDER');const pbp=g.pbp_metrics;const keys=[['1'],['2'],['1','2'],['3'],['4'],['3','4']];
+  const pbpSource=[pbp?.validation_status&&`PBP ${pbp.validation_status}`,pbp?.source_basis&&`Pace basis ${pbp.source_basis}`,pbp?.possession_time_source&&`Possession-time source ${pbp.possession_time_source}`,g.reason_codes.join(', ')].filter(Boolean).join(' · ');
+  return <Fragment key={`${g.league_id}:${g.league}:${g.season}:${g.game_id}`}>
+   {(index===0||games[index-1].season!==g.season)&&<tr className="mc-season-row"><th colSpan={23}>{t('Сезон','Season')} {g.season}</th></tr>}
+   <tr title={pbpSource}><td className="mc-date-cell"><Link href={`/games/${league}/${g.season}/${g.game_id}`}>{dateOnly(g.game_date)}</Link></td><td>{g.side==='home'?'Home':'Away'}</td><td className="mc-opponent-cell">{g.opponent}</td><td>{value(g.points,0)}:{value(g.opp_points,0)}</td><td><b className={`mc-outcome ${(g.result||'').toLowerCase()}`}>{g.result==='W'?'W':g.result==='L'?'L':'P'}</b></td><td>{formatQuoteDelta(g,'ml',ml)}</td><td title={pbpSource}>{value(pbp?.pace)}</td><td title={pbp?.possession_time_quality?JSON.stringify(pbp.possession_time_quality):pbp?.possession_time_source||''}>{value(pbp?.avg_off_poss_sec)} / {value(pbp?.avg_def_poss_sec)}</td><td>{formatQuoteDelta(g,'spread',spread)}</td><td>{formatQuoteDelta(g,'it',it)}</td><td>{formatQuoteDelta(g,'total',total)}</td>{keys.map((period,index)=><td key={index} className="mc-period-cell">{quarter(g,period)}</td>)}<td>{paired(g.counts.two_pm,g.counts.two_pa)}</td><td>{paired(g.counts.three_pm,g.counts.three_pa)}</td><td>{paired(g.counts.reb,g.opponent_counts?.reb)}</td><td>{paired(g.counts.ast,g.opponent_counts?.ast)}</td><td>{paired(g.counts.tov,g.opponent_counts?.tov)}</td><td>{paired(g.counts.fouls,g.opponent_counts?.fouls)}</td></tr></Fragment>;
+ })}</tbody></table></div>;
+}
+
+function HistoryList({initial,base,league,side,venue,h2h=false,hasMore=true}:{initial:HistoryGame[];base:string;league:string;side:'home'|'away';venue:Venue;h2h?:boolean;hasMore?:boolean}){
+ const {t}=useLocale();const [rows,setRows]=useState(initial);const [offset,setOffset]=useState<number|null>(hasMore?initial.length:null);const [loading,setLoading]=useState(false);const [error,setError]=useState('');const [showSaved,setShowSaved]=useState(false);
+ const more=async()=>{if(offset===null||loading)return;setLoading(true);setError('');try{
+  const query=new URLSearchParams({history_only:'true',team_side:side,venue,h2h:String(h2h),history_offset:String(offset),history_limit:'10'});
+  const block=await readJson(`${base}/team-form?${query}`) as CenterBlock<HistoryPage>;
+  setRows(current=>[...new Map([...current,...block.data.items].map(g=>[`${g.league_id}:${g.season}:${g.game_id}`,g])).values()]);setOffset(block.data.next_offset);
+ }catch(e){setError(e instanceof Error?e.message:String(e))}finally{setLoading(false)}};
+ return <><RecentTable games={rows} league={league}/>{!rows.length&&<div className="mc-empty-h2h">{h2h?t('Предыдущих очных матчей в доступной истории нет.','No prior head-to-head games are available.'):t('В текущем сезоне нет завершённых игр до этого матча.','No completed games in the current season before this match.')}</div>}{offset!==null&&<button className="mc-history-more" type="button" disabled={loading} onClick={more}>{loading?t('Загрузка…','Loading…'):t('Показать ещё 10 · включая предыдущие сезоны','Show 10 more · including previous seasons')}</button>}{error&&<p role="alert">HTTP {error}</p>}{rows.some(g=>g.saved_metrics)&&<details className="mc-source-details" onToggle={e=>setShowSaved(e.currentTarget.open)}><summary>{t('Все сохранённые расчётные метрики этих игр','All saved computed metrics for these games')}</summary>{showSaved&&rows.map(g=><div key={`${g.season}:${g.game_id}`}><h4>{g.season} · {dateOnly(g.game_date)} · {g.opponent}</h4><div className="mc-table-scroll"><table className="mc-calculations-table"><thead><tr><th>{t('Метрика','Metric')}</th><th>{t('Значение','Value')}</th><th>{t('Качество источника','Source quality')}</th><th>{t('Источник','Source')}</th></tr></thead><tbody>{Object.entries(g.saved_metrics||{}).flatMap(([source,metrics])=>Object.entries(metrics).map(([name,val])=>{const quality=g.saved_metric_quality?.[name]??g.saved_metric_quality?.[`PBP.${name}`];return <tr key={`${source}:${name}`}><th>{name}</th><td>{val==null?'—':String(val)}</td><td>{quality==null?'—':typeof quality==='string'?quality:JSON.stringify(quality)}</td><td>{source}</td></tr>}))}</tbody></table></div></div>)}</details>}</>;
+}
+
+function TeamFormPanel({team,side,venue,onVenueChange,league,season,profileRead,base}:{team:TeamFormData['teams']['home'];side:'home'|'away';venue:Venue;onVenueChange:(v:Venue)=>void;league:string;season:string;profileRead?:ReadState<CenterBlock<PrematchData>>;base:string}){
+ const {t}=useLocale();const all=team.history||team.recent_games||[];const seasonRows=all.filter(g=>g.season===season);const games=seasonRows.filter(g=>venue==='all'||g.side===venue);const recentGames=seasonRows.filter(g=>venue==='all'||g.side===venue);const split=team.splits?.[venue]?.season||team.splits?.all?.season;const v2=profileRead?.data?.data.teams[side];const overview=profileRead?(v2?.overview||{}):(split?.overview||{});const rates=profileRead?(v2?.paired_rates||{}):(split?.paired_rates||{});
+ const kpis:[string,string,string][]=[['GP',value(overview.gp,0),`N=${value(overview.games_used,0)}`],['ORtg',value(overview.ortg),rates.ortg?.quality||'—'],['DRtg',value(overview.drtg),rates.drtg?.quality||'—'],['Net',value(overview.net_rtg),rates.net_rtg?.quality||'—'],['Pace40',value(overview.pace40_shared),rates.pace40_shared?.quality||'—'],['PPG',value(overview.pts),''],['Opp PPG',value(overview.opp_pts),''],['2PT%',pctValue(typeof overview.two_p_pct==='number'?overview.two_p_pct:null),''],['3PT%',pctValue(typeof overview.three_p_pct==='number'?overview.three_p_pct:null),'']];
+ const context=v2?.profile_context;
+ const samples=[['ortg','ORtg'],['drtg','DRtg'],['net_rtg','Net'],['pace40_shared','Pace40']].map(([key,label])=>`${label}: N=${rates[key]?.games_used??rates[key]?.game_ids?.length??0} · ${rates[key]?.quality||'D'}`);
+ const headers=['Window','PF','PA','Total','PF SD','PA SD','Total SD','Margin','Win%','2PM/A','3PM/A','Opp 2PM/A','Opp 3PM/A','OREB','DREB','REB','Opp OREB','Opp DREB','Opp REB','AST','TOV','Fouls'];
+ const avg=(get:(g:HistoryGame)=>number|null|undefined,rows:HistoryGame[])=>mean(rows.map(get));
+ const counts=(rows:HistoryGame[],field:keyof HistoryGame['counts'],opp=false)=>avg(g=>(opp?g.opponent_counts:g.counts)?.[field],rows);
+ const summaryRow=(label:string,rows:HistoryGame[])=>{
+  const pf=rows.map(g=>g.points),pa=rows.map(g=>g.opp_points),tot=rows.map(g=>g.points==null||g.opp_points==null?null:g.points+g.opp_points),margin=rows.map(g=>g.points==null||g.opp_points==null?null:g.points-g.opp_points);
+  const pctWon=rows.length?rows.filter(g=>g.result==='W').length/rows.length*100:null;const pair=(made:keyof HistoryGame['counts'],attempt:keyof HistoryGame['counts'],opp=false)=>`${value(counts(rows,made,opp))}/${value(counts(rows,attempt,opp))}`;
+  const vals=[label,value(mean(pf)),value(mean(pa)),value(mean(tot)),value(sd(pf)),value(sd(pa)),value(sd(tot)),value(mean(margin)),pctWon==null?'—':`${value(pctWon)}%`,pair('two_pm','two_pa'),pair('three_pm','three_pa'),pair('two_pm','two_pa',true),pair('three_pm','three_pa',true),value(counts(rows,'oreb')),value(counts(rows,'dreb')),value(counts(rows,'reb')),value(counts(rows,'oreb',true)),value(counts(rows,'dreb',true)),value(counts(rows,'reb',true)),value(counts(rows,'ast')),value(counts(rows,'tov')),value(counts(rows,'fouls'))];
+  return <tr key={label} title={`${t('Игры в выборке','Games in sample')}: ${rows.length} · ${[...new Set(rows.map(g=>g.season))].join(', ')}`}>{vals.map((v,i)=><td key={i}>{v}</td>)}</tr>;
+ };
+ const windows=windowsFor(games);const periods:[string,string[]][]=[['Q1',['1']],['Q2',['2']],['H1',['1','2']],['Q3',['3']],['Q4',['4']],['H2',['3','4']]];
+ const quarterData=(rows:HistoryGame[],label:string,keys:string[])=>{const summary=periodSummary(rows,keys);return <td className="mc-period-summary" key={label}><div className="mc-period-grid"><div className="mc-period-head"><span></span><b>Avg</b><b>Min</b><b>Max</b></div>{summary.stats.map(([name,values])=><div className={`mc-period-stat ${name==='Total'?'total':''}`} key={name}><b className="mc-period-label">{name}</b><strong>{value(mean(values))}</strong><span>{values.length?value(Math.min(...values),0):'—'}</span><span>{values.length?value(Math.max(...values),0):'—'}</span></div>)}</div><span className="mc-period-sample" title={t('Полная выборка по периоду','Complete sample for this period')}>N={summary.n}</span></td>};
+ const history=games.slice(0,10);const statusSource=t('Статистика: сохранённые матчевые данные; Pace и время владений: PBP.','Statistics: saved game data; Pace and possession times: PBP.');
+ return <article className="mc-team-card" data-testid={`team-form-${side}`}>
+  <div className="mc-team-heading"><h3>{team.team_name}</h3><span>{side==='home'?'HOME':'AWAY'}</span></div>
+  <div className="mc-venue"><span>{t('Площадка','Venue')}</span><div role="group" aria-label={`${t('Площадка','Venue')}: ${team.team_name}`} className="mc-split-tabs">{(['all','home','away'] as Venue[]).map(v=><button type="button" key={v} aria-pressed={venue===v} className={venue===v?'active':''} onClick={()=>onVenueChange(v)}>{v==='all'?t('Общая','Overall').toUpperCase():v.toUpperCase()}</button>)}</div></div>
+  {profileRead&&!profileRead.data&&!profileRead.error&&<p className="small" role="status">{t('Загрузка Profile V2 AS-OF…','Loading Profile V2 AS-OF…')}</p>}
+  {profileRead?.error&&<p className="small" role="alert">{t('Не удалось загрузить профиль','Profile could not be loaded')}: HTTP {profileRead.error}</p>}
+  {context&&<p className="small" data-testid={`profile-source-${side}`}>{v2?.source==='PROFILE_V2_SNAPSHOT'?'Profile V2':'AS-OF'} · {t('Регулярный сезон источника','Source regular season')} {context.source_seasons.join(', ')}{context.fallback?` · ${t('Предыдущий сезон; сезон матча','Prior season; target season')} ${context.target_season}`:''}</p>}
+  <div className="mc-table-scroll"><table className="mc-kpi-table"><thead><tr>{kpis.map(([label,,tip])=><th key={label} title={`${label} · ${tip}`}>{label}</th>)}</tr></thead><tbody><tr>{kpis.map(([label,val,tip])=><td key={label} title={tip?`${label} · ${tip}`:label}>{val}</td>)}</tr></tbody></table></div>
+  {context&&<><p className="small" title={JSON.stringify(v2?.paired_rates)}>{samples.join(' · ')}</p><p className="small">{t('Форма ниже: только регулярный сезон','Form below: regular season only')} {season}</p></>}
+  <div className="mc-table-scroll"><table className="mc-window-table"><thead><tr>{headers.map(label=><TipHead key={label} label={label}/>)}</tr></thead><tbody>{windows.map(([label,rows])=>summaryRow(label,rows))}</tbody></table></div>
+  <details className="mc-disclosure" open><summary>{t('Средние по четвертям и половинам','Quarter & half averages')}</summary><div className="mc-table-scroll mc-period-scroll"><table className="mc-period-table"><thead><tr>{['Window',...periods.map(x=>x[0])].map(label=><TipHead key={label} label={label}/>)}</tr></thead><tbody>{windows.map(([label,rows])=><tr key={label}><th scope="row" title={`${rows.length} games`}>{label}</th>{periods.map(([period,keys])=>quarterData(rows,period,keys))}</tr>)}</tbody></table></div></details>
+  <details className="mc-disclosure mc-recent" open><summary>{t('Последние игры','Recent Games')}</summary><HistoryList key={`${base}:${side}:${venue}`} initial={history} base={base} league={league} side={side} venue={venue}/></details>
+  <p className="mc-source-note" title={statusSource}>{t('AS-OF: целевая игра и будущие матчи исключены','AS-OF: target and future games excluded')} · {team.seasons?.join(', ')||'—'}</p>
+ </article>;
+}
+
+export function TeamFormSection({read,league,venues,onVenueChange,onState,homeProfile,awayProfile}:{read:ReadState<CenterBlock<TeamFormData>>;league:string;venues:Record<'home'|'away',Venue>;onVenueChange:(side:'home'|'away',v:Venue)=>void;onState?:(s:string)=>void;homeProfile?:ReadState<CenterBlock<PrematchData>>;awayProfile?:ReadState<CenterBlock<PrematchData>>}){
+ const {t}=useLocale();useEffect(()=>{onState?.(read.error?'HTTP '+read.error:read.data?.status||'LOADING')},[read.error,read.data,onState]);
+ const scopeSeasons=read.data?.data.history_scope?.seasons||[];const season=read.data?.identity.season||'';const base=`/api/v2/games/${league}/${season}/${read.data?.identity.game_id||''}`;
+ return <section className="panel section mc-team-form" data-testid="team-form"><Load read={read}>{block=>!block.available?<div className="empty"><SourceReason reason={block.reason}/></div>:<>
+  <div className="mc-team-list">{(['home','away'] as const).map(side=>{const team=block.data.teams[side];return team?<TeamFormPanel key={side} team={team} side={side} base={base} venue={venues[side]} onVenueChange={v=>onVenueChange(side,v)} league={league} season={season} profileRead={side==='home'?homeProfile:awayProfile}/>:null})}</div>
+  <section className="mc-h2h" data-testid="h2h"><div className="mc-subhead"><h3>{t('Очные встречи','H2H Games')} · {block.data.teams.home?.team_name}</h3><span>{block.data.h2h?.games_available??0}</span></div><p className="small">{t('Показатели со стороны домашней команды текущего матча.','Statistics from the perspective of the current home team.')}</p><HistoryList key={base+':h2h'} initial={(block.data.h2h_games||[]).map(g=>'counts' in g?g:{...g,side:g.home_team===block.data.teams.home?.team_name?'home':'away',opponent:g.home_team===block.data.teams.home?.team_name?g.away_team:g.home_team,points:g.home_team===block.data.teams.home?.team_name?g.home_score:g.away_score,opp_points:g.home_team===block.data.teams.home?.team_name?g.away_score:g.home_score,result:g.result_for_target_home,counts:{},opponent_counts:{},quarters:{},opponent_quarters:{},reason_codes:[],quality:'D',basis:'OFFICIAL_BX',ortg:null,drtg:null,pace40:null,off_possessions:null,def_possessions:null,seconds:null})} base={base} league={league} side="home" venue="all" h2h hasMore={block.data.h2h?.truncated??false}/></section>
+  <details className="mc-source-details"><summary>{t('Источники и правила отображения','Sources and display rules')}</summary><p>{t('Верхние рейтинги показывают Profile V2 AS-OF по выбранной площадке. Целевая игра и будущие матчи исключены.','Top ratings use Profile V2 AS-OF for the selected venue. The target game and future games are excluded.')}</p><p>{t('Окна Season / Last N считают матчи выбранного сезона. Recent Games и H2H могут включать предыдущие сезоны этой лиги.','Season / Last N windows use games from the selected season. Recent Games and H2H can include prior seasons in this league.')}</p><p>{t('Pace и число владений берутся из euro_basket_games.dual_metrics_v3.pbp. Среднее время владения — из сохранённых точных lineup stint сумм секунд и владений, если его нет в PBP JSON. Броски, подборы, передачи, потери и фолы — из матчевых строк.','Pace and possession counts come from euro_basket_games.dual_metrics_v3.pbp. Average possession time comes from saved exact lineup-stint sums of seconds and possessions when absent from the PBP JSON. Shooting, rebounds, assists, turnovers and fouls come from saved game rows.')}</p><p>{t('Линии в прошедших матчах показываются только при подтверждённой идентичности. Если время котировки не сохранено, это указано в подсказке.','Historical lines appear only when match identity is verified. Missing quote time is stated in the tooltip.')}</p></details>
+  <p className="mc-source-note">{t('Сезон формы','Form season')}: {season||'—'} · {block.source||'euro_basket_games'}</p>
+ </>}</Load></section>;
 }
 
 export function PlayersSection({base,window,side,finished}:{base:string;window:string;side:string;finished:boolean}){
@@ -120,6 +290,25 @@ export function ResultSection({base,children}:{base:string;children?:ReactNode})
 
 export function SignalsSection({base,recommendations=false}:{base:string;recommendations?:boolean}){
  const read=useRead<CenterBlock<SignalData>>(`${base}/${recommendations?'recommendations':'signals'}`);return <section className="panel section"><h2>{recommendations?'Recommendations':'Signals'}</h2><Load read={read}>{block=>!block.available?<SourceReason reason={block.reason}/>:<div className="table-scroll"><table className="per100-match-table"><thead><tr>{['Signal','Market','Side','Line','Odds','Projection','Edge','Source','Status'].map(x=><th key={x}>{x}</th>)}</tr></thead><tbody>{block.data.items.map((r,index)=><tr key={index}><td>{r.signal_no||r.signal_uid}</td><td>{r.market}</td><td>{r.side}</td><td>{value(r.line)}</td><td>{value(r.odds,2)}</td><td>{value(r.projection)}</td><td>{value(r.edge)}</td><td>{r.source} · {r.model_source}</td><td>{r.status}</td></tr>)}</tbody></table></div>}</Load></section>;
+}
+
+export function CalculationsSection({read,home,away,base,selectedStage,onStage}:{selectedStage?:string;onStage?:(stage:string)=>void;base?:string;read:ReadState<CenterBlock<ModelsData>>;home:string;away:string}){
+ const {t,lang}=useLocale();const [detailsOpen,setDetailsOpen]=useState(false);const details=useRead<CenterBlock<ModelsData>>(detailsOpen&&base?`${base}/models?include_details=true`:null);const [stage,setStage]=useState('CONFIRMED');const variants=read.data?.data.variants||[];
+ const selected=variants.find(v=>v.stage===(selectedStage??stage))||variants.find(v=>v.stage==='CONFIRMED')||variants.find(v=>v.stage==='EXPECTED')||variants[0];
+ const stageLabel=(v:string)=>v==='EXPECTED'?t('Ожидаемый состав','Expected lineup'):v==='CONFIRMED'?t('Подтверждённый состав','Confirmed lineup'):v==='HISTORICAL'?t('Исторический расчёт','Historical calculation'):t('Сохранённый расчёт','Saved calculation');
+ const fields:Array<[keyof SavedModel,string]>=[['home',home],['away',away],['total',t('Тотал','Total')],['spread',t('Разница · хозяева','Home margin')],['pace','Pace'],['home_off','Home ORtg'],['home_def','Home DRtg'],['away_off','Away ORtg'],['away_def','Away DRtg']];
+ const modelTable=(models:Record<string,SavedModel|null>,label:string)=><div className="mc-table-scroll" key={label}><table className="mc-calculations-table"><caption>{label}</caption><thead><tr><th>{t('Модель','Model')}</th>{fields.map(([key,name])=><th key={key}>{name}</th>)}</tr></thead><tbody>{Object.entries(models).filter(([key,raw])=>raw&&['m1','m2','m3','m4','consensus'].includes(key)).map(([key,raw])=><tr key={key}><th>{key.toUpperCase()}</th>{fields.map(([field])=><td key={field}>{value(raw?.[field])}</td>)}</tr>)}</tbody></table></div>;
+ return <section className="panel section mc-calculations" data-testid="calculations"><h2>{t('Сохранённые расчёты','Saved projections')}</h2><p className="small">{t('Прогнозы из БД. Это расчётные очки, не фактический счёт и не live-прогноз.','Saved database projections. Projected points, not actual scores or live forecasts.')}</p><Load read={read}>{block=>!block.available?<SourceReason reason={block.reason}/>:<>
+  <div className="pillbar" role="group" aria-label="Calculation stage">{variants.map(v=><button type="button" key={v.source} className={selected?.source===v.source?'active':''} aria-pressed={selected?.source===v.source} onClick={()=>{setStage(v.stage);onStage?.(v.stage)}}>{stageLabel(v.stage)}</button>)}</div>
+  {selected&&<><p className="small">{selected.generated_at?`${t('Рассчитано','Calculated')}: ${new Date(selected.generated_at).toLocaleString(lang==='ru'?'ru-RU':'en-GB')}`:t('Время расчёта не записано','Calculation time not recorded')} · {selected.roster_basis||'—'}</p>
+   {modelTable(selected.models,stageLabel(selected.stage))}
+   {Object.entries(selected.variants||{}).filter(([key])=>key!=='raw').map(([model,raw])=><div key={model}>{Object.entries((raw&&typeof raw==='object'?raw:{}) as Record<string,unknown>).filter(([window])=>['last3','last5','last10'].includes(window)).map(([window,data])=>{const x=data as Record<string,unknown>|null;if(!x)return null;const m:SavedModel={home:asNumber(x.home_pts),away:asNumber(x.away_pts),total:asNumber(x.total),spread:asNumber(x.spread),pace:asNumber(x.pace),home_off:asNumber(x.home_off),home_def:asNumber(x.home_def),away_off:asNumber(x.away_off),away_def:asNumber(x.away_def)};return modelTable({[model]:m},`${model.toUpperCase()} · ${window.replace('last','Last ')}`)})}</div>)}
+   {selected.periods&&typeof selected.periods==='object'&&<details className="mc-disclosure"><summary>{t('Прогноз по четвертям и половинам','Quarter and half projections')}</summary><div className="mc-table-scroll"><table className="mc-calculations-table"><thead><tr><th>{t('Период','Period')}</th><th>{home}</th><th>{away}</th><th>{t('Тотал','Total')}</th><th>{t('Разница · хозяева','Home margin')}</th></tr></thead><tbody>{Object.entries(selected.periods as Record<string,unknown>).filter(([key,x])=>['q1','q2','q3','q4','h1','h2'].includes(key)&&x&&typeof x==='object').map(([key,x])=>{const p=x as Record<string,unknown>;return <tr key={key}><th>{key.toUpperCase()}</th><td>{value(p.home_pts)}</td><td>{value(p.away_pts)}</td><td>{value(p.total)}</td><td>{value(p.margin_home)}</td></tr>})}</tbody></table></div></details>}
+   {selected.shot_markets&&typeof selected.shot_markets==='object'&&<details className="mc-disclosure"><summary>{t('Прогноз попаданий 2P / 3P','2P / 3P makes projections')}</summary><div className="mc-table-scroll"><table className="mc-calculations-table"><thead><tr><th>{t('Команда / матч','Team / game')}</th><th>2PM</th><th>3PM</th><th>{t('Линия 2P','2P line')}</th><th>{t('Линия 3P','3P line')}</th></tr></thead><tbody>{(['home','away','total'] as const).map(side=>{const b=(selected.shot_markets as Record<string,Record<string,Record<string,unknown>>>)[side];if(!b)return null;return <tr key={side}><th>{side==='home'?home:side==='away'?away:t('Матч','Game')}</th><td>{value(b.fg2m?.pred)}</td><td>{value(b.fg3m?.pred)}</td><td>{value(b.fg2m?.line)}</td><td>{value(b.fg3m?.line)}</td></tr>})}</tbody></table></div></details>}
+   {(selected.risk_flags?.length||0)>0&&<p className="small mc-calculation-warning">{t('Метки расчёта','Calculation flags')}: {selected.risk_flags?.join(' · ')}</p>}
+   <details className="mc-source-details" onToggle={e=>setDetailsOpen(e.currentTarget.open)}><summary>{t('Все сохранённые показатели и источники','All saved metrics and sources')}</summary><p className="small">{selected.source} · {selected.version||'—'} · AS-OF {date(selected.history_cutoff_at)}</p><pre className="per100-saved-json">{detailsOpen?(details.error?`HTTP ${details.error}`:JSON.stringify(details.data?.data.variants.find(v=>v.source===selected.source)?.saved_payload||selected,null,2)):null}</pre></details>
+  </>}
+ </>}</Load></section>;
 }
 
 export function MetaSection({base,markets,models,profileStatus}:{base:string;markets:ReadState<CenterBlock<MarketsData>>;models:ReadState<CenterBlock<ModelsData>>;profileStatus:string}){

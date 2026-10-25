@@ -41,7 +41,7 @@ function formatCalendarDate(value:string,lang:string){
 
 function gameCardStatus(game:ScheduleGame,t:(ru:string,en:string)=>string){
  if(!game.has_game_summary)return t('Карточка матча пока не подключена','Game card not connected yet');
- return game.has_game_flow_v2?'Game Flow V2':t('Аналитика не опубликована','Analytics unpublished');
+ return game.has_game_flow_v2?`Game Flow V2${game.publication_status&&game.publication_status!=='PUBLISHED_VERIFIED'?' · '+game.publication_status:''}`:t('Game Flow пока недоступен','Game Flow not available yet');
 }
 
 export function Schedule({initialSeason,leaguePage=false}:{initialSeason?:string;leaguePage?:boolean}){
@@ -128,7 +128,7 @@ export function Schedule({initialSeason,leaguePage=false}:{initialSeason?:string
  const rows=data?.items||[];
  const coverage=leagues.filter(item=>!league||item.slug===league).flatMap(item=>item.seasons)
   .filter(item=>!season||String(item.season)===season);
- const hasPartialCoverage=Boolean(season&&coverage.some(item=>item.finished>item.game_flow_v2));
+ const hasPartialCoverage=Boolean(season&&coverage.some(item=>item.game_flow_v2!==null&&item.finished>item.game_flow_v2));
 
  const resetPagination=()=>{
   setOffset(0);
@@ -146,13 +146,18 @@ export function Schedule({initialSeason,leaguePage=false}:{initialSeason?:string
  const heading=leaguePage?(selectedLeague?.name||'EuroLeague'):t('Расписание','Schedule');
 
  const renderCard=(game:ScheduleGame)=>{
+  const calculation=game.calculation?.variants.find(v=>v.stage===game.calculation?.selected_stage);
+  const prediction=calculation?.models.m2;
+  const projected=game.status==='scheduled'&&game.home_score==null&&game.away_score==null&&Boolean(prediction);
+
   const content=<>
    <div className="game-top"><span>{formatGameDate(game.game_date,lang)} · {game.league}</span><span className={`tag ${game.status==='finished'?'green':game.status==='live'?'red':'gold'}`}>{game.status||'—'}</span></div>
    {[[game.home_team,game.home_score],[game.away_team,game.away_score]].map(([name,score],index)=>{
     const teamName=typeof name==='string'&&name?name:'—';
-    return <div key={index} className="game-team"><span className="abbr">{teamName==='—'?'—':teamName.slice(0,3).toUpperCase()}</span>{teamName}<span className="score">{score??'—'}</span></div>;
+    return <div key={index} className="game-team"><span className="abbr">{teamName==='—'?'—':teamName.slice(0,3).toUpperCase()}</span>{teamName}<span className="score">{score??(projected?(index===0?prediction?.home:prediction?.away):null)??'—'}</span></div>;
    })}
    <div className="small">{Object.keys(game.team_home_q||{}).map(quarter=><span key={quarter} style={{marginRight:12}}>Q{quarter} {game.team_home_q?.[quarter]??'—'}:{game.team_away_q?.[quarter]??'—'}</span>)}</div>
+   {projected&&<div className="small mc-schedule-projection">{t('Прогноз','Projection')} M2 · {calculation?.stage==='CONFIRMED'?t('Подтверждённый состав','Confirmed lineup'):t('Ожидаемый состав','Expected lineup')} · {t('Тотал','Total')} {prediction?.total??'—'}</div>}
    <div className="game-foot"><span>#{game.game_id} · {gameCardStatus(game,t)}</span><span>{game.has_game_summary?t('Открыть матч →','View game →'):t('Скоро','Coming soon')}</span></div>
   </>;
   const key=`${game.league_id}:${game.season}:${game.game_id}`;

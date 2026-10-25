@@ -472,3 +472,75 @@ test('NBA universal Result and real game players preserve the string season',asy
  await page.screenshot({path:`${screenshots}/stage3-nba-players-${info.project.name}.png`,fullPage:true});
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBeTruthy();expect(errors).toEqual([]);expect(bad).toEqual([]);
 });
+
+
+// Local integration canaries for warning publication, season paging and saved calculations.
+test('local revision: warning Flow 52 45 and boundary canary 9',async({page},info)=>{
+ test.setTimeout(240000);const errors:string[]=[];const failures:string[]=[];page.on('response',r=>{if(r.url().includes('/api/backend/api/v2/')&&r.status()>=500)failures.push(`${r.status()} ${r.url()}`)});const requests:string[]=[];page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>requests.push(r.url()));
+ for(const gameId of ['52','45','9']){
+  await page.goto(`/games/euroleague/2027/${gameId}?lang=ru`);
+  await expect(page.getByRole('button',{name:'Q1:0-200',exact:true})).toBeVisible({timeout:30000});
+  if(gameId!=='9')await expect(page.locator('.mc-flow-warning')).toContainText('SOURCE_WARN');
+  await page.getByRole('button',{name:'MATCH',exact:true}).click();
+  await expect(page.locator('.per100-metrics').first()).toBeVisible();
+  if(gameId==='52')await expect(page.locator('.per100-score')).toContainText('88 : 91');
+  if(gameId==='45')await expect(page.locator('.per100-score')).toContainText('97 : 102');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  await page.screenshot({path:`${screenshots}/local-revision-flow-${gameId}-${info.project.name}.png`,fullPage:true});
+ }
+ expect(errors).toEqual([]);expect(failures).toEqual([]);expect(requests.some(url=>url.includes('/team-form'))).toBe(false);
+});
+
+test('local revision: current-season recent games then paged older seasons and rich H2H',async({page},info)=>{
+ test.setTimeout(180000);const errors:string[]=[];const failures:string[]=[];page.on('response',r=>{if(r.url().includes('/api/backend/api/v2/')&&r.status()>=500)failures.push(`${r.status()} ${r.url()}`)});page.on('pageerror',e=>errors.push(e.message));
+ await page.goto('/games/acb-liga/2027/105405?lang=ru');
+ await page.getByRole('tab',{name:'Форма команд',exact:true}).click();
+ const home=page.getByTestId('team-form-home');await expect(home).toBeVisible({timeout:30000});
+ const data=await (await page.request.get('/api/backend/api/v2/games/acb-liga/2027/105405/team-form')).json();
+ const initial=data.data.teams.home.history.filter((g:{season:string})=>g.season==='2027').slice(0,10);
+ await expect(home.locator('.mc-history-table tbody a')).toHaveCount(initial.length);
+ await expect(home.locator('.mc-season-row')).toHaveCount(initial.length?1:0);
+ await home.getByRole('button',{name:/Показать ещё 10/}).click();
+ await expect(home.locator('.mc-history-table tbody a')).toHaveCount(initial.length+10,{timeout:30000});
+ await expect(home.locator('.mc-season-row').last()).toContainText('2026');
+ const links=await home.locator('.mc-history-table tbody a').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('href')));
+ expect(new Set(links).size).toBe(links.length);
+ const savedMetrics=home.getByText('Все сохранённые расчётные метрики этих игр',{exact:true});
+ await savedMetrics.click();await expect(home.getByText('OffRtg',{exact:true}).first()).toBeVisible();await savedMetrics.click();
+ const recentHeaders=await home.locator('.mc-history-table thead th').allTextContents();
+ expect(await page.getByTestId('h2h').locator('thead th').allTextContents()).toEqual(recentHeaders);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await page.screenshot({path:`${screenshots}/local-revision-form-${info.project.name}.png`,fullPage:true});
+ await page.goto('/games/acb-liga/2027/105375?lang=ru');
+ await page.getByRole('tab',{name:'Форма команд',exact:true}).click();
+ const h2h=page.getByTestId('h2h');await expect(h2h.locator('tbody a').first()).toBeVisible({timeout:30000});
+ const h2hApi=await (await page.request.get('/api/backend/api/v2/games/acb-liga/2027/105375/team-form')).json();
+ await expect(h2h.locator('tbody a')).toHaveCount(h2hApi.data.h2h_games.length);
+ expect(h2hApi.data.h2h_games.every((g:{counts:{two_pa:number};season:string})=>g.counts.two_pa!==null&&g.season==='2026')).toBe(true);
+ await page.screenshot({path:`${screenshots}/local-revision-h2h-${info.project.name}.png`,fullPage:true});
+ expect(errors).toEqual([]);expect(failures).toEqual([]);
+});
+
+test('local revision: Expected Confirmed and scheduled projections are separate from actual scores',async({page},info)=>{
+ test.setTimeout(180000);const errors:string[]=[];const failures:string[]=[];page.on('response',r=>{if(r.url().includes('/api/backend/api/v2/')&&r.status()>=500)failures.push(`${r.status()} ${r.url()}`)});page.on('pageerror',e=>errors.push(e.message));
+ await page.goto('/games/acb-liga/2027/105413?lang=ru');
+ await page.getByRole('tab',{name:'Расчёты',exact:true}).click();
+ const block=page.getByTestId('calculations');await expect(block).toBeVisible();
+ await expect(block.getByRole('button',{name:'Подтверждённый состав',exact:true})).toHaveAttribute('aria-pressed','true',{timeout:30000});
+ const api=await (await page.request.get('/api/backend/api/v2/games/acb-liga/2027/105413/models')).json();
+ const conf=api.data.variants.find((v:{stage:string})=>v.stage==='CONFIRMED').models.m2;
+ await expect(block.locator('.mc-calculations-table').first()).toContainText(conf.total.toFixed(1));
+ await block.getByRole('button',{name:'Ожидаемый состав',exact:true}).click();
+ const exp=api.data.variants.find((v:{stage:string})=>v.stage==='EXPECTED').models.m2;
+ await expect(block.locator('.mc-calculations-table').first()).toContainText(exp.total.toFixed(1));
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await page.screenshot({path:`${screenshots}/local-revision-calculations-${info.project.name}.png`,fullPage:true});
+ await page.goto('/schedule?lang=ru');await selectScheduleDate(page,'2026-10-25');
+ await expect(page.locator('.schedule .game').first()).toBeVisible({timeout:30000});
+ const schedule=await (await page.request.get('/api/backend/api/v2/schedule?date=2026-10-25&timezone=UTC&status=scheduled')).json();
+ const predicted=schedule.items.find((g:{calculation:unknown})=>g.calculation);
+ expect(predicted).toBeTruthy();
+ await expect(page.locator(`a.game[href="/games/${predicted.league_slug}/${predicted.season}/${predicted.game_id}"]`)).toContainText('Прогноз M2');
+ await page.screenshot({path:`${screenshots}/local-revision-schedule-${info.project.name}.png`,fullPage:true});
+ expect(errors).toEqual([]);expect(failures).toEqual([]);
+});
