@@ -561,6 +561,42 @@ test('local metrics: Players V4 exposes real ON OFF rates with quality',async({p
  expect(errors).toEqual([]);expect(failures).toEqual([]);
 });
 
+for(const [league,game] of [['acb-liga','105405'],['euroleague','52'],['nbl','330000034'],['nba','0022600104']]){
+ test(`historical segments ${league} use real ASOF aggregates`,async({page},info)=>{
+  const errors:string[]=[];const failures:string[]=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  page.on('response',r=>{if(r.url().includes('/api/backend/api/v2/')&&r.status()>=500)failures.push(`${r.status()} ${r.url()}`)});
+  await page.goto(`/games/${league}/2027/${game}?lang=ru`);
+  await page.getByRole('tab',{name:'Отрезки',exact:true}).click();
+  const root=page.getByTestId('historical-segments');
+  await expect(root.locator('.segCards .segCard').first()).toBeVisible({timeout:30000});
+  await root.getByRole('button',{name:'3:20',exact:true}).click();
+  const url=`/api/backend/api/v2/games/${league}/2027/${game}/segments?team_side=home&window_sec=200`;
+  const response=await page.request.get(url);expect(response.status()).toBe(200);
+  const api=await response.json();expect(api.available).toBe(true);
+  expect(api.data.provenance.target_game_id).toBe(game);
+  expect(api.data.provenance.source_game_ids).not.toContain(game);
+  const regulation=api.data.rows.filter((r:{period:string})=>r.period.startsWith('Q'));
+  await expect(root.locator('.segCard')).toHaveCount(regulation.length);
+  if(league==='nba')await expect(root.getByRole('button',{name:'Q1 · 10:00–12:00',exact:true})).toBeVisible();
+  await root.locator('.segCard').first().click();
+  await expect(root.getByTestId('segment-details')).toContainText('EVENT_TIME');
+  await expect(root.getByTestId('segment-details')).toContainText('POSSESSION_END');
+  await expect(root.getByTestId('segment-details')).toContainText('OVERLAP');
+  await root.getByRole('button',{name:'PPP',exact:true}).click();
+  await root.getByRole('button',{name:'Четверть',exact:true}).click();
+  await expect(root.locator('.segCard')).toHaveCount(4);
+  if(league==='acb-liga'){await page.evaluate(()=>scrollTo(0,0));await page.screenshot({path:`${screenshots}/segments-acb-${info.project.name}.png`,fullPage:true})}
+  const summary=await (await page.request.get(`/api/backend/api/v2/games/${league}/2027/${game}/summary`)).json();
+  await root.getByRole('button',{name:summary.game.away_team,exact:true}).click();
+  await expect(root.locator('.segLead').filter({hasText:`${summary.game.away_team} · AS-OF`})).toBeVisible({timeout:30000});
+  await root.getByRole('button',{name:'2:00',exact:true}).click();
+  await expect.poll(async()=>root.locator('.segCard').count(),{timeout:30000}).toBe(league==='nba'?24:20);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  expect(errors).toEqual([]);expect(failures).toEqual([]);
+ });
+}
+
 test('local metrics: NBA Pace48 shared and H2H perspective',async({page},info)=>{
  test.setTimeout(180000);const errors:string[]=[];const failures:string[]=[];
  page.on('pageerror',e=>errors.push(e.message));page.on('response',r=>{if(r.url().includes('/api/backend/api/v2/')&&r.status()>=500)failures.push(`${r.status()} ${r.url()}`)});

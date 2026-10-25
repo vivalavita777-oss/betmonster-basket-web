@@ -1,10 +1,48 @@
 import {act,cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {afterEach,expect,it,vi} from 'vitest';
-import {CalculationsSection,LineMarketsSection,TeamFormSection,PlayersSection,useRead} from '@/components/per100/MatchCenter';
+import {CalculationsSection,LineMarketsSection,TeamFormSection,PlayersSection,SegmentsSection,useRead} from '@/components/per100/MatchCenter';
 import type {CenterBlock,MarketsData,PrematchData,TeamFormData} from '@/lib/per100/types';
 import {StrictMode} from 'react';
 
 afterEach(()=>{cleanup();vi.unstubAllGlobals()});
+
+it('segments use separate bases, real samples, native periods and lazy full-identity URLs',async()=>{
+ const metric=(v:number|null,basis='EVENT_TIME')=>({value:v,quality:'D',basis,games_used:3,game_ids:['a','b','c'],reason_codes:[]});
+ const side={event_time:Object.fromEntries(['points','fgm_2','fga_2','fgm_3','fga_3','ftm','fta'].map(k=>[k,metric(k==='points'?47:10)])),
+  possession_end:{settled_ppp:{...metric(45/27,'POSSESSION_END'),numerator:45,denominator:27},settled_possession_points:metric(45,'POSSESSION_END'),completed_possessions:metric(27,'POSSESSION_END')},
+  overlap:{offense_control_seconds_in_window:metric(400,'OVERLAP')},
+  display:{points:metric(47/3),ppp:{...metric(45/27,'POSSESSION_END'),numerator:45,denominator:27},two:metric(50),three:metric(null),seconds:metric(15,'POSSESSION_END')}};
+ const fetcher=vi.fn(async(url:string)=>{
+  const query=new URL(url,'http://local').searchParams;const team_side=query.get('team_side'),window_sec=query.get('window_sec');
+  return {ok:true,json:async()=>({available:true,identity:{league_id:20,season:'2027'},data:{team_side,window_sec,team_name:team_side==='home'?'Girona':'Coruna',
+   rows:[{name:'Q1:600-720',period:'Q1',start:600,end:720,for:side,against:side},{name:'OT2:200-300',period:'OT2',start:200,end:300,for:side,against:side}],
+   periods:['Q1','OT2'],warnings:['PUBLISHED_PARTIAL'],sample:{games_available:3},
+   provenance:{target_game_id:'target',source_game_ids:['a','b','c'],publication_status:'PUBLISHED_PARTIAL'}}})};
+ });
+ vi.stubGlobal('fetch',fetcher);
+ render(<SegmentsSection base="/api/v2/games/nba/2027/target" home="Girona" away="Coruna"/>);
+ await screen.findByRole('button',{name:'Q1 · 10:00–12:00'});
+ expect(fetcher.mock.calls[0][0]).toBe('/api/backend/api/v2/games/nba/2027/target/segments?team_side=home&window_sec=300');
+ expect(screen.getByTestId('segment-details').textContent).toContain('1.667');
+ expect(screen.getByTestId('segment-details').textContent).toContain('45 / 45');
+ expect(screen.getByTestId('segment-details').textContent).toContain('OVERLAP');
+ expect(screen.getByTestId('segment-details').textContent).toContain('D');
+ expect(screen.queryByRole('button',{name:'OT2 · 3:20–5:00'})).toBeNull();
+ fireEvent.click(screen.getByRole('button',{name:'OT2'}));
+ expect(screen.getByRole('button',{name:'OT2 · 3:20–5:00'})).toBeTruthy();
+ fireEvent.click(screen.getByRole('button',{name:'Coruna'}));
+ await screen.findByRole('button',{name:'Q1 · 10:00–12:00'});
+ expect(fetcher.mock.calls.at(-1)?.[0]).toContain('team_side=away&window_sec=300');
+ fireEvent.click(screen.getByRole('button',{name:'3:20'}));
+ await waitFor(()=>expect(fetcher.mock.calls.at(-1)?.[0]).toContain('team_side=away&window_sec=200'));
+});
+
+it('segments report a missing ASOF snapshot without claiming that all game history is missing',async()=>{
+ vi.stubGlobal('fetch',vi.fn(async()=>({ok:true,json:async()=>({available:false,reason:'NO_EXACT_ASOF_PBP_SNAPSHOT',data:{team_side:'home',window_sec:'300',rows:[],periods:[],warnings:[],provenance:null}})})));
+ render(<SegmentsSection base="/api/v2/games/acb-liga/2027/no-snapshot" home="Home" away="Away"/>);
+ await screen.findByText('NO_EXACT_ASOF_PBP_SNAPSHOT',{selector:'p'});
+ expect(screen.getByText(/История игр может существовать отдельно/)).toBeTruthy();
+});
 
 it('labels the NBA source season and each metric sample without mixing current PPG',()=>{
  const game={league_id:20,league:'NBA',season:'2027',game_id:'current',game_date:'2026-10-23',opponent:'Other',side:'home',

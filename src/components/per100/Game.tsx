@@ -4,7 +4,7 @@ import Link from 'next/link';
 import type {GameSummary,Flow,Segment,Page,Possession,Event,CenterBlock,MarketsData,ModelsData,TeamFormData,PrematchData} from '@/lib/per100/types';
 import {useLocale} from './Per100Shell';
 import {MetricCard,number} from './MetricCard';
-import {useRead,PregameProfiles,MarketHero,CalculationsSection,LineMarketsSection,TeamFormSection,PlayersSection,ResultSection,SignalsSection,MetaSection,type MarketWindow,type Venue} from './MatchCenter';
+import {useRead,PregameProfiles,MarketHero,CalculationsSection,LineMarketsSection,TeamFormSection,PlayersSection,SegmentsSection,ResultSection,SignalsSection,MetaSection,type MarketWindow,type Venue} from './MatchCenter';
 
 function EventList({page}:{page:Page<Event>|null}){const {t}=useLocale();return <div className="table-scroll"><table><thead><tr><th>#</th><th>{t('Время','Clock')}</th><th>{t('Команда / действие','Team / action')}</th><th>{t('Счёт','Score')}</th><th>{t('Качество','Quality')}</th></tr></thead><tbody>{page?.items.map(e=><tr key={e.event_uid} title={e.event_uid}><td>{e.event_seq}</td><td>Q{e.period} · {e.clock}<br/><span className="small">{e.game_elapsed_sec}s</span></td><td>{e.team_name||e.event_side||'—'}<br/>{e.event_type}</td><td>{e.score_home_before}:{e.score_away_before} → {e.score_home_after}:{e.score_away_after}</td><td>{e.event_quality_status}</td></tr>)}</tbody></table>{page&&!page.items.length&&<p>{t('Нет событий','No events')}</p>}</div>}
 
@@ -34,7 +34,7 @@ export function Game({league,season,gameId}:{league:string;season:string;gameId:
  const [period,setPeriod]=useState('Q1');
  const [selected,setSelected]=useState<string|null>(null);
  const [basis,setBasis]=useState<'event_time'|'possession_end'>('event_time');
- const [activeTab,setActiveTab]=useState<'lines'|'form'|'players'|'signals'|'recommendations'|'result'|'meta'|'flow'|'models'>('lines');
+ const [activeTab,setActiveTab]=useState<'lines'|'form'|'segments'|'players'|'signals'|'recommendations'|'result'|'meta'|'flow'|'models'>('lines');
  const [tabReadyFor,setTabReadyFor]=useState('');
  const [profileWindow,setProfileWindow]=useState('season');
  const [profileSide,setProfileSide]=useState('all');
@@ -111,12 +111,13 @@ export function Game({league,season,gameId}:{league:string;season:string;gameId:
   </div>
   {quarterKeys.length>0&&<div className="pillbar">{quarterKeys.map(q=><span className="tag" key={q}>{quarterLabel(q)} · {g.team_home_q?.[q]??'—'}:{g.team_away_q?.[q]??'—'}</span>)}</div>}
   <div className="tabline" role="tablist" aria-label={t('Раздел матча','Game sections')}>
-   {(['lines','form','models','players','signals','recommendations','result','meta'] as const).map((tab,index)=>{const labels=[t('Линии','Line Markets'),t('Форма команд','Team Form'),t('Расчёты','Projections'),t('Игроки','Players'),t('Сигналы','Signals'),t('Рекомендации','Recommendations'),t('Результат','Result'),t('Мета','Meta')];return <button key={tab} role="tab" aria-selected={activeTab===tab} className={activeTab===tab?'active':''} onClick={()=>setActiveTab(tab)}>{labels[index]}</button>})}
+   {(['lines','form','segments','models','players','signals','recommendations','result','meta'] as const).map((tab,index)=>{const labels=[t('Линии','Line Markets'),t('Форма команд','Team Form'),t('Отрезки','Segments'),t('Расчёты','Projections'),t('Игроки','Players'),t('Сигналы','Signals'),t('Рекомендации','Recommendations'),t('Результат','Result'),t('Мета','Meta')];return <button key={tab} role="tab" aria-selected={activeTab===tab} className={activeTab===tab?'active':''} onClick={()=>setActiveTab(tab)}>{labels[index]}</button>})}
    {canShowFlowTab&&<button role="tab" aria-selected={activeTab==='flow'} className={activeTab==='flow'?'active':''} onClick={()=>setActiveTab('flow')}>{t('Ход матча','Game Flow')}</button>}
   </div>
 
   {activeTab==='lines'&&<LineMarketsSection markets={markets} teamForm={teamForm} venues={venues} coverageWindow={coverageWindow} onCoverageWindow={setCoverageWindow} kickoff={g.game_date} homeTeam={homeName} awayTeam={awayName}/>}
   {activeTab==='form'&&<TeamFormSection read={teamForm} league={league} venues={venues} homeProfile={teamFormProfileHome} awayProfile={teamFormProfileAway} onVenueChange={(side,venue)=>setVenues(current=>({...current,[side]:venue}))} onState={setTeamFormStatus}/>}
+  {activeTab==='segments'&&<SegmentsSection key={base} base={base} home={homeName} away={awayName}/>}
   {activeTab==='models'&&<CalculationsSection selectedStage={calculationStage} onStage={setCalculationStage} base={base} read={models} home={homeName} away={awayName}/>}
   {activeTab==='players'&&<PlayersSection base={base} window={profileWindow} side={profileSide} finished={status==='finished'}/>}
   {activeTab==='signals'&&<SignalsSection base={base}/>}

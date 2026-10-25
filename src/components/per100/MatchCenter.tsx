@@ -3,7 +3,7 @@ import {Fragment,useEffect,useState,type ReactNode} from 'react';
 import Link from 'next/link';
 import {asNumber} from '@/lib/matchUtils';
 import {formatNum} from '@/lib/api';
-import type {CenterBlock,ReadState,PrematchData,CenterProfile,TeamFormData,HistoryGame,MarketsData,MarketQuote,ModelsData,PlayersData,ResultData,SignalData,HistoryPage,SavedModel,CenterRate} from '@/lib/per100/types';
+import type {CenterBlock,ReadState,PrematchData,CenterProfile,TeamFormData,HistoryGame,MarketsData,MarketQuote,ModelsData,PlayersData,ResultData,SignalData,HistoryPage,SavedModel,CenterRate,HistoricalSegment,HistoricalSegmentMetric,HistoricalSegmentsData} from '@/lib/per100/types';
 import {useLocale} from './Per100Shell';
 
 // Share in-flight reads across Strict Mode mounts, using the complete URL key.
@@ -49,6 +49,89 @@ export function SourceReason({reason}:{reason:string|null|undefined}){
   NO_PRIOR_HEAD_TO_HEAD_GAMES_IN_LEAGUE:['До даты матча в доступных сезонах этой лиги нет завершённых очных игр.','No completed head-to-head games are available in this league before the target game.'],
  };
  const words=reason?descriptions[reason]:null;return <><p>{words?t(...words):reason||'—'}</p>{reason&&<small className="small">{reason}</small>}</>;
+}
+
+const segmentTime=(s:number)=>`${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;
+const segmentLabel=(r:HistoricalSegment)=>`${r.period} · ${segmentTime(r.start)}–${segmentTime(r.end)}`;
+const segmentTip=(m:HistoricalSegmentMetric|undefined)=>m?`${m.basis} · ${m.quality} · N=${m.games_used??'—'} · ${m.game_ids?.join(', ')??'—'}${m.reason_codes.length?' · '+m.reason_codes.join(', '):''}`:'—';
+const sameSegmentCohort=(a:HistoricalSegmentMetric,b:HistoricalSegmentMetric)=>a.game_ids!=null&&b.game_ids!=null&&[...a.game_ids].sort().join('|')===[...b.game_ids].sort().join('|');
+function segmentRegulation(rows:HistoricalSegment[],side:'for'|'against',metric:'points'|'ppp'){
+ const metrics=rows.filter(r=>r.period.startsWith('Q')).map(r=>r[side].display[metric]);
+ if(!metrics.length||metrics.some(m=>m.value==null||!sameSegmentCohort(m,metrics[0])))return null;
+ if(metric==='points')return metrics.reduce((s,m)=>s+m.value!,0);
+ if(metrics.some(m=>m.numerator==null||m.denominator==null))return null;
+ const denominator=metrics.reduce((s,m)=>s+m.denominator!,0);
+ return denominator>0?metrics.reduce((s,m)=>s+m.numerator!,0)/denominator:null;
+}
+
+export function SegmentsSection({base,home,away}:{base:string;home:string;away:string}){
+ const {t}=useLocale();const [teamSide,setTeamSide]=useState<'home'|'away'>('home');
+ const [width,setWidth]=useState('300');const [period,setPeriod]=useState('all');
+ const [metric,setMetric]=useState('points');const [selected,setSelected]=useState<string|null>(null);
+ const response=useRead<CenterBlock<HistoricalSegmentsData>>(`${base}/segments?team_side=${teamSide}&window_sec=${width}`);
+ // Never display the previous team/grid while a new request is being mounted.
+ const read={...response,data:response.data?.data.team_side===teamSide&&response.data.data.window_sec===width?response.data:null};
+ const labels:Record<string,string>={points:t('Очки / матч','Points per game'),ppp:'PPP',two:'2PT%',three:'3PT%',seconds:t('Сек / владение','Sec / possession')};
+ const digits=metric==='ppp'?3:1;
+ const choices=(options:Array<[string,string]>,current:string,change:(v:string)=>void)=> <div className="segButtonGroup">{options.map(([v,label])=><button type="button" key={v} className={'segChoice'+(current===v?' isActive':'')} aria-pressed={current===v} onClick={()=>change(v)}>{label}</button>)}</div>;
+ return <section className="panel segRoot" data-testid="historical-segments">
+  <div className="segTop"><div><h2>{t('Отрезки · PBP','Segments · PBP')}</h2><div className="segLead">{t('Профиль предыдущих игр команды до начала этого матча. Очки за игру, результативность владений и реализация бросков.','Team history before this game. Points per game, possession efficiency and shot accuracy.')}</div></div></div>
+  <div className="segControls">
+   <div className="segControlLine"><span className="segLabel">{t('Команда','Team')}</span>{choices([['home',home],['away',away]],teamSide,v=>{setTeamSide(v as 'home'|'away');setPeriod('all');setSelected(null)})}</div>
+   <div className="segControlLine"><span className="segLabel">{t('Размер отрезка','Segment size')}</span>{choices([['quarter',t('Четверть','Quarter')],['300','5:00'],['200','3:20'],['120','2:00']],width,v=>{setWidth(v);setSelected(null)})}</div>
+   <div className="segControlLine"><span className="segLabel">{t('Период','Period')}</span>{choices([['all',t('Все Q1–Q4','All Q1–Q4')],...(read.data?.data.periods||[]).map(p=>[p,p] as [string,string])],period,v=>{setPeriod(v);setSelected(null)})}</div>
+   <div className="segControlLine"><span className="segLabel">{t('Показатель','Metric')}</span>{choices(Object.entries(labels),metric,setMetric)}</div>
+  </div>
+  <Load read={read}>{block=>{
+   const data=block.data;if(!block.available)return <div className="empty" role="status"><p>{t('Готовый предматчевый PBP-срез для этой команды недоступен. История игр может существовать отдельно.','A saved pregame PBP snapshot is unavailable for this team. Game history may exist separately.')}</p><SourceReason reason={block.reason}/></div>;
+   const rows=data.rows.filter(r=>period==='all'?r.period.startsWith('Q'):r.period===period);
+   const chosen=rows.find(r=>r.name===selected)||rows[0];
+   const numeric=rows.flatMap(r=>[r.for.display[metric].value,r.against.display[metric].value]).filter((v):v is number=>v!=null&&Number.isFinite(v));
+   const cap=['two','three'].includes(metric)?100:Math.max(1,...numeric)*1.11;
+   const pf=segmentRegulation(data.rows,'for','points'),pa=segmentRegulation(data.rows,'against','points');
+   const pairedPoints=data.rows.filter(r=>r.period.startsWith('Q')).every(r=>sameSegmentCohort(r.for.display.points,r.against.display.points));
+   const margin=pf!=null&&pa!=null&&pairedPoints?pf-pa:null;
+   const meta=data.provenance;
+   const n=data.sample?.games_available;
+   const pppFor=segmentRegulation(data.rows,'for','ppp'),pppAgainst=segmentRegulation(data.rows,'against','ppp');
+   const quality=(r:HistoricalSegment)=>{const grades=['for','against'].flatMap(s=>Object.values(r[s as 'for'|'against'].display).filter(m=>m.value!=null).map(m=>m.quality));return grades.sort((a,b)=>'ABCD'.indexOf(b)-'ABCD'.indexOf(a))[0]||'—'};
+   const details:Array<[string,(s:'for'|'against')=>string,string]>=[
+    [labels.points,s=>value(chosen?.[s].display.points.value,2),'EVENT_TIME'],
+    ['PPP',s=>value(chosen?.[s].display.ppp.value,3),'POSSESSION_END'],
+    ['2PM / 2PA',s=>`${value(chosen?.[s].event_time.fgm_2.value,0)} / ${value(chosen?.[s].event_time.fga_2.value,0)}`,'EVENT_TIME · Σ'],
+    ['3PM / 3PA',s=>`${value(chosen?.[s].event_time.fgm_3.value,0)} / ${value(chosen?.[s].event_time.fga_3.value,0)}`,'EVENT_TIME · Σ'],
+    ['FTM / FTA',s=>`${value(chosen?.[s].event_time.ftm.value,0)} / ${value(chosen?.[s].event_time.fta.value,0)}`,'EVENT_TIME · Σ'],
+    [t('Завершённые владения','Completed possessions'),s=>value(chosen?.[s].possession_end.completed_possessions.value,0),'POSSESSION_END · Σ'],
+    [labels.seconds,s=>value(chosen?.[s].display.seconds.value,2),'POSSESSION_END'],
+    [t('Очки завершённых владений','Points in completed possessions'),s=>value(chosen?.[s].possession_end.settled_possession_points.value,0),'POSSESSION_END · Σ'],
+    [t('Время контроля внутри окна, с','Control time inside window, s'),s=>value(chosen?.[s].overlap.offense_control_seconds_in_window.value,0),'OVERLAP · Σ'],
+   ];
+   return <>
+    <p className="segLead">{data.team_name} · AS-OF #{meta?.target_game_id} · N={n??'—'} · {t('Сезон','Season')} {block.identity.season}</p>
+    {data.warnings.length>0&&<div className="segWarning" role="status">{data.warnings.includes('SOURCE_FINGERPRINT_CHANGED')?t('Исходные матчевые агрегаты обновились после формирования этого среза. Здесь показан сохранённый AS-OF; требуется обновление командного агрегата.','Source game aggregates changed after this snapshot was generated. These are saved AS-OF values; the team aggregate needs refreshing.'):t('Часть исходных данных имеет предупреждения. Доступные метрики показаны с их качеством; выборка и причины — в деталях.','Some source data carries warnings. Available metrics retain their quality; samples and reasons are in the details.')} <span className="small">{data.warnings.join(' · ')}</span></div>}
+    {data.rows.some(r=>(['for','against'] as const).some(s=>r[s].display.ppp.reason_codes.includes('NONCANONICAL_GAP_MARKER_PRESENT')))&&<p className="segLead">{t('Поток владений частичный: PPP и время относятся только к сохранённым завершённым владениям. Это может быть небольшая часть истории; число владений указано в деталях.','The possession flow is partial: PPP and duration describe only saved completed possessions. This may be a small part of the history; possession counts are shown in the details.')}</p>}
+    <div className="segStats">
+     {[[t('Очки команды / игру','Team points / game'),value(pf,2)],[t('Пропущено / игру','Allowed points / game'),value(pa,2)],[t('Разница / игру','Margin / game'),value(margin,2)],['PPP Team / Opp',`${value(pppFor,3)} / ${value(pppAgainst,3)}`]].map(([label,v])=><div className="segStat" key={label}><div className="lab">{label}</div><div className="num">{v}</div><div className="sub">Q1–Q4 · {t('без OT · единая выборка','OT excluded · paired sample')}</div></div>)}
+    </div>
+    <div className="segSectionBar"><h3>{t('Профиль отрезков','Segments profile')}</h3><small>{data.team_name} · {labels[metric]} · {rows.length}</small></div>
+    {!rows.length&&<div className="empty">{t('Для этого периода нет сохранённых отрезков.','No saved segments for this period.')}</div>}
+    <div className="segCards">{rows.map(r=>{
+     const a=r.for.display.points,b=r.against.display.points;
+     const delta=a.value!=null&&b.value!=null&&sameSegmentCohort(a,b)?a.value-b.value:null;
+     return <button type="button" key={r.name} className={'segCard'+(chosen?.name===r.name?' selected':'')} aria-label={segmentLabel(r)} aria-pressed={chosen?.name===r.name} onClick={()=>setSelected(r.name)}>
+      <div className="segCardTop"><span className="part">{segmentLabel(r)}</span><span className="coverage">N={r.for.display[metric].games_used??'—'}/{r.against.display[metric].games_used??'—'}</span></div><div className="mid">{labels[metric]}{['ppp','seconds'].includes(metric)?` · ${t('владений','poss')}: ${r.for.display[metric].denominator??'—'}/${r.against.display[metric].denominator??'—'}`:''}</div>
+      <div className="segBars">{(['for','against'] as const).map(s=>{const m=r[s].display[metric];return <div className="segBarRow" key={s} title={segmentTip(m)}><label>{s==='for'?'Team':'Opp'}</label><div className="segTrack"><span className={'segFill'+(s==='against'?' against':'')} style={{width:m.value==null?'0':`${Math.max(0,Math.min(100,m.value/cap*100))}%`}}/></div><b>{value(m.value,digits)}</b></div>})}</div>
+      <div className="segCardFooter"><span>{t('Разница очков / игру','Point margin / game')}</span><span className={'delta '+(delta!=null&&delta>=0?'up':'down')}>{delta!=null&&delta>0?'+':''}{value(delta)}</span></div>
+     </button>
+    })}</div>
+    {chosen&&<div className="segDetailBox" data-testid="segment-details"><div className="segDetailTop"><strong>{t('Детали: ','Segment details: ')}{segmentLabel(chosen)}</strong><span className="muted">Team / Opp · <span className="segQuality">{quality(chosen)}</span></span></div><div className="segDetailGrid">{details.map(([label,fn,basis])=><div className="segDetailVal" key={label}><small>{label}</small><b>{fn('for')} / {fn('against')}</b><em>{basis}</em></div>)}</div>
+     <details className="segExplanation"><summary>{t('Качество и выборка показателей','Metric quality and sample')}</summary>{(['for','against'] as const).map(s=><div key={s}><b>{s==='for'?'Team':'Opp'}</b>{Object.entries({...chosen[s].event_time,...chosen[s].possession_end,...chosen[s].overlap}).map(([k,m])=><div key={k} title={segmentTip(m)}>{k}: {value(m.value,3)} · {m.quality} · N={m.games_used??'—'}{m.numerator!=null&&m.denominator!=null?` · ${m.numerator} / ${m.denominator}`:''}{m.reason_codes.length?' · '+m.reason_codes.join(', '):''}</div>)}</div>)}</details>
+    </div>}
+    <details className="segDataDetails"><summary>{t('Все метрики по отрезкам · таблица','All segment metrics · table')}</summary><div className="inner mc-table-scroll"><table><thead><tr>{['Segment','N Team/Opp','PF / G','PA / G','PPP Team/Opp','2PT% Team/Opp','3PT% Team/Opp','Quality'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{rows.map(r=><tr key={r.name} className={chosen?.name===r.name?'active':''}><td>{segmentLabel(r)}</td><td>{r.for.display.points.games_used??'—'}/{r.against.display.points.games_used??'—'}</td><td>{value(r.for.display.points.value,2)}</td><td>{value(r.against.display.points.value,2)}</td>{['ppp','two','three'].map(k=><td key={k} title={segmentTip(r.for.display[k])+' / '+segmentTip(r.against.display[k])}>{value(r.for.display[k].value,k==='ppp'?3:1)} / {value(r.against.display[k].value,k==='ppp'?3:1)}</td>)}<td><span className="segQuality">{quality(r)}</span></td></tr>)}</tbody></table></div></details>
+    <details className="segDataDetails"><summary>{t('Источник и AS-OF','Source and AS-OF')}</summary><div className="inner segExplanation"><p>{t('До начала матча','Before tipoff')}: {meta?.history_cutoff_at} · {t('PBP-срез сформирован','PBP snapshot generated')}: {meta?.generated_at||'—'} · {t('Профиль сформирован','Profile generated')}: {meta?.profile_generated_at||'—'}</p><p>Game IDs: {meta?.source_game_ids.join(', ')}</p><p>{meta?.contract_version} · {meta?.aggregation_version} · {meta?.publication_status} · {meta?.freshness}</p><p>{meta?.aggregation_fingerprint}</p><p>{t('Очки и броски — EVENT_TIME. PPP и длительность — POSSESSION_END; PPP использует владения с известными очками, длительность — владения с известным временем. Контроль мяча — OVERLAP. Сетки 120/200/300 не суммируются между собой.','Points and shots use EVENT_TIME. PPP and duration use POSSESSION_END; PPP uses possessions with known points, duration uses possessions with known duration. Control time uses OVERLAP. Never add 120/200/300 grids together.')}</p></div></details>
+   </>;
+  }}</Load>
+ </section>;
 }
 
 function Load<T>({read,children}:{read:ReadState<CenterBlock<T>>;children:(block:CenterBlock<T>)=>ReactNode}){
