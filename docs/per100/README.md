@@ -211,3 +211,132 @@ possible SSH/network connection failure; connect_timeout/pool/PostgreSQL limits 
 - Existing unrelated dirty launcher files, old screenshots and reports were preserved.
   The revision also retains the previously prepared local NBA adapter and Team Form changes
   in the same source files; no production release has been performed.
+
+
+## Local Players quality V4 / NBA Pace48 revision — 2026-10-25
+
+This revision changes only the existing local API, frontend and tests. No database,
+writer, PBP engine, Redis or VPS configuration/deployment was changed. The API
+still uses `per100_data`, role `per100_api_ro`, transaction_read_only=on.
+
+### Player sources and aggregation
+
+- Pregame traditional MIN/PTS/shooting/REB/AST/TOV are aggregated from saved
+  `euro_basket_games.players_home_match / players_away_match` boxscores.
+- Match boxscore mode shows the target game's official player boxscore separately.
+- Displayed On/Off uses `euro_basket_onoff` full-game rows (`quarter=0`) joined
+  through league_id + league + season + game_id, completed before target tip-off.
+  Quarter rows are not added to full-game rows. Venue and Season/L5/L10 filters
+  apply to the selected games; NBA history remains regular-season only.
+- V4 `processing_status.v/base/tier/q/why/na` is now read directly, with old
+  V1/V3 metadata retained as a supported format. Grade D never hides a number.
+  Each count and rate carries grade, source game IDs, sample size and reasons.
+  Missing defense does not erase available offense/time. A NULL is not a zero;
+  a zero denominator cannot produce a rating.
+- ORtg=100*sum(points_for)/sum(OFF possessions), DRtg analogously with points
+  against and DEF possessions. Each uses its own paired cohort. Net uses only
+  games with both attack and defense; On/Off delta uses a common ON/OFF cohort.
+- `euro_basket_player_profiles.profile_v2.windows.{season,last5,last10}` contains
+  traditional counts/shooting and `advanced_onoff.on/off/net_onoff/usage_pct`,
+  sufficient statistics and per-metric `paired_rates` (values, numerators,
+  denominators, game IDs, quality and exclusions). Periods q1/q2/h1/q3/q4/h2/ot
+  are also present. In the audited snapshots, `splits` is empty; its existence as
+  a JSON key is not proof of saved Home/Away player aggregates.
+- Profiles are saved snapshots, not another independent measurement. Identical
+  source IDs, data revision, filtering and basis give the same pooled result.
+  Quality-approved snapshot cohorts can differ from the website's requested
+  all-numeric cohorts. A later correction to a game can also make a saved
+  snapshot stale. Profile JSON is shown separately and is not substituted over
+  current On/Off silently. It does not contain every raw event/lineup row.
+
+Read-only audit of 2027 quarter=0 On/Off rows found V4 in all four leagues:
+NBA 2632 rows, ACB 809, EuroLeague 1591, NBL 834. These are player-game rows,
+not game coverage counts; the NBA table count can include other season stages.
+The actual NBA web cohort still excludes preseason/play-in/playoffs.
+
+Verified EuroLeague 2027/52 AS-OF game IDs: 8,15,26,34,45 for both players:
+
+| Player | ON ORtg | ON DRtg | OFF ORtg | OFF DRtg | Net ON/OFF delta | N |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Kameron Taylor | 132.635983 | 105.957447 | 111.445783 | 122.941176 | 38.173929 | 5 |
+| Tj Shorts | 134.913793 | 106.465517 | 109.248555 | 121.965318 | 41.165039 | 5 |
+
+Current On/Off and saved Profile V2 match these values within 1e-6, with quality C.
+NBA Brandon Miller illustrates why equality is conditional: current On/Off ON
+ORtg=82.113821 for 2 games, while the saved profile holds 100.0 for only
+0022600087, excluding 0022600094 with NULL_DENOMINATOR / QUALITY_D at snapshot time.
+Neither snapshot nor producers were updated by this revision.
+
+Example audit SQL (read-only, same full identity and pregame cutoff):
+
+```sql
+SELECT o.player_id, count(*) AS games,
+       array_agg(o.game_id ORDER BY g.game_date) AS game_ids,
+       100.0 * sum(o.points_for_on) / NULLIF(sum(o.possessions_off_exact_on),0) AS on_ortg,
+       100.0 * sum(o.points_against_on) / NULLIF(sum(o.possessions_def_exact_on),0) AS on_drtg
+FROM public.euro_basket_onoff o
+JOIN public.euro_basket_games g
+  ON (g.league_id,g.league,g.season,g.game_id)=(o.league_id,o.league,o.season,o.game_id)
+JOIN public.euro_basket_games target
+  ON target.league_id=g.league_id AND target.league=g.league
+ AND target.season=g.season AND target.game_id='52'
+WHERE o.league_id=102 AND o.season='2027' AND o.team='Valencia'
+  AND o.player_id IN (11217,12608) AND o.quarter=0
+  AND g.status='finished' AND g.game_date<target.game_date
+GROUP BY o.player_id;
+```
+
+All denominator inputs in this specific example are present. General API
+aggregation pairs each metric's inputs before summing; it does not independently
+sum incomplete numerator and denominator samples as a general SQL shortcut.
+
+### NBA tempo and H2H
+
+- NBA shows **Pace48 shared**; all other leagues show Pace40. The NBA rate is
+  `2880 * sum((OFF possessions + DEF possessions)/2) / sum(court_seconds)`
+  on a complete paired cohort. It uses saved exact PBP counts, not 0.44*FTA.
+- The producer's `team_*_metrics.pbp_metrics.Pace_Per48` is offensive-only:
+  OFF possessions*2880/court_seconds. It remains available in saved diagnostics
+  and is not silently substituted for shared pace when DEF possessions are NULL.
+- Actual NBA 2027/0022600104 pregame response: Charlotte shared Pace48=101.25
+  (A,N=2; games 0022600094,0022600087), Miami=102.5
+  (A,N=1; game 0022600098). Miami Net=-17.723206 on that common N=1 cohort,
+  not ORtg(N=2) minus DRtg(N=1). 0022600004 retains NULL DEF counts/time in DB.
+- H2H explicitly names both teams and captions the fixed perspective. Score,
+  W/L, periods and counts are from the current home team's perspective; Side is
+  that team's historical venue. Row tooltips retain actual Home:Away identities
+  and score. Previous seasons are paged; NBA remains regular-season only.
+
+### Verification / local runtime
+
+- Backend: 212 pytest PASS; compileall and diff checks. The existing mocked
+  league-cache fixture now settles/cancels its background refresh at teardown,
+  preventing one test's refresh from refilling the following test's empty cache.
+  No production league/pool/time-limit behavior was changed.
+- Frontend: 62 unit PASS, TypeScript and production build PASS.
+- Actual Players HTTP readbacks: EuroLeague 52, ACB 105405, NBL 330000034,
+  NBA 0022600104 returned 200 with numeric On/Off for available player samples.
+- Desktop/mobile browser scenarios cover Players V4, NBA pace/H2H and preserved
+  EuroLeague Flow 52/45/9. New captures: screenshots/local-player-v4-*.png and
+  screenshots/local-nba-pace48-*.png.
+- Local managed frontend/backend run on 3100/8001. During verification the
+  external SSH forward 5434 stopped completing PostgreSQL handshakes, while a
+  fresh forward to the same server/database worked. That external PID was not
+  terminated. This run uses an owned forward 5435, tracked by the existing STOP
+  launcher. Launcher source was not changed; after STOP, a new default START
+  still depends on the externally maintained 5434 forward being healthy.
+- No deployment. Existing unrelated launcher edits, reports and screenshots
+  remain outside this revision's commits.
+
+
+Final browser outcome for this revision: Players V4 desktop/mobile 2 PASS,
+NBA Pace48/H2H desktop/mobile 2 PASS, Flow 52/45/9 mobile PASS; the desktop
+Flow rerun PASS (12.4s). The initial cold desktop Flow run had one controlled
+503 PER100_CONNECTION_FAILED while the API was creating a DB connection.
+No frontend retry was added. Repeating the scenario on the warm process passed
+without source changes; intermittent SSH/new-connection failures remain an
+operational limitation, not a claimed fix in this metrics revision.
+ACB Players HTTP 200: Girona 12/12, Coruna 12/12 numeric ON ORtg;
+NBL Players HTTP 200: Sydney 13/13, Perth 14/14. Missing/no-exposure player
+ratings stay NULL, as verified by real and synthetic partial samples.
+Backend commit for the revision: d4dedef19.

@@ -1,6 +1,6 @@
 import {act,cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {afterEach,expect,it,vi} from 'vitest';
-import {CalculationsSection,LineMarketsSection,TeamFormSection,useRead} from '@/components/per100/MatchCenter';
+import {CalculationsSection,LineMarketsSection,TeamFormSection,PlayersSection,useRead} from '@/components/per100/MatchCenter';
 import type {CenterBlock,MarketsData,PrematchData,TeamFormData} from '@/lib/per100/types';
 import {StrictMode} from 'react';
 
@@ -12,8 +12,8 @@ it('labels the NBA source season and each metric sample without mixing current P
  const teamForm={identity:{league_id:20,league:'NBA',season:'2027',game_id:'target'},available:true,status:'CONNECTED',
   data:{teams:{home:{team_name:'Charlotte Hornets',history:[game],recent_games:[game],splits:{}},away:null},h2h_games:[]}} as unknown as CenterBlock<TeamFormData>;
  const profile={identity:teamForm.identity,available:true,data:{teams:{home:{team_name:'Charlotte Hornets',source:'PROFILE_V2_SNAPSHOT',
-  overview:{gp:3,games_used:3,pts:112.3,opp_pts:121.7,ortg:117.8,drtg:124.7,net_rtg:-13.5,pace40_shared:74.2},
-  paired_rates:{ortg:{quality:'A',games_used:3},drtg:{quality:'C',games_used:1},net_rtg:{quality:'C',games_used:1},pace40_shared:{quality:'C',games_used:1}},
+  overview:{gp:3,games_used:3,pts:112.3,opp_pts:121.7,ortg:117.8,drtg:124.7,net_rtg:-13.5,pace40_shared:74.2,pace48_shared:89.04},
+  paired_rates:{ortg:{quality:'A',games_used:3},drtg:{quality:'C',games_used:1},net_rtg:{quality:'C',games_used:1},pace40_shared:{quality:'C',games_used:1},pace48_shared:{quality:'C',games_used:1,basis:'SHARED_EXACT_PBP_PER48'}},
   profile_context:{target_season:'2027',source_seasons:['2026'],season_stat_membership:'regular_season',history_policy:'PRIOR_REGULAR_SEASON_FALLBACK_NO_BLEND',fallback:true,current_season_games:1,traditional_games:3}}}}} as unknown as CenterBlock<PrematchData>;
  render(<TeamFormSection read={{data:teamForm,error:''}} homeProfile={{data:profile,error:''}} league="nba" venues={{home:'all',away:'all'}} onVenueChange={vi.fn()}/>);
  expect(screen.getByTestId('profile-source-home').textContent).toContain('Регулярный сезон источника 2026');
@@ -23,6 +23,10 @@ it('labels the NBA source season and each metric sample without mixing current P
  expect(home.querySelector('.mc-kpi-table')?.textContent).not.toContain('96.0');
  expect(home.textContent).toContain('ORtg: N=3 · A');
  expect(home.textContent).toContain('DRtg: N=1 · C');
+ expect(home.querySelector('.mc-kpi-table')?.textContent).toContain('Pace48');
+ expect(home.querySelector('.mc-kpi-table')?.textContent).toContain('89.0');
+ expect(home.querySelector('.mc-kpi-table')?.textContent).not.toContain('Pace40');
+ expect(screen.getByTestId('pace-basis-home').textContent).toContain('2880');
  expect(home.textContent).toContain('Форма ниже: только регулярный сезон 2027');
 });
 
@@ -229,4 +233,41 @@ it('exposes numeric D source metrics and explicit NULL in the saved-metrics disc
  expect(detail.textContent).toContain('D');
  const values=Array.from(detail.querySelectorAll('tbody tr')).map(r=>r.textContent);
  expect(values.some(text=>text?.includes('Pace—'))).toBe(true);
+});
+
+
+it('Players displays numeric grade D, distinct rate samples and preserves a NULL defense',async()=>{
+ const rate=(quality:string,n:number)=>({quality,games_used:n,game_ids:['a'],reason_codes:[]});
+ const player={player_id:'1',player_name:'Saved player',stats:{points:10},gp:2,input_game_ids:['a','b'],
+  onoff:{games:2,quality:'D',on:{ortg:125,drtg:null,net_rtg:null,seconds_on:1200,
+   paired_rates:{ortg:rate('D',2),drtg:rate('D',0),net_rtg:rate('D',0)}},
+   off:{ortg:110,drtg:120,net_rtg:-10,seconds_off:600,paired_rates:{ortg:rate('C',1),drtg:rate('A',1),net_rtg:rate('C',1)}},net_onoff:null,net_onoff_sample:rate('D',0)}};
+ vi.stubGlobal('fetch',vi.fn(async()=>({ok:true,json:async()=>({available:true,data:{teams:{home:{team_name:'Home',players:[player],game_players:[]}}}})})));
+ render(<PlayersSection base="/api/v2/games/euroleague/2027/test-v4" window="season" side="all" finished={false}/>);
+ await screen.findByText('Saved player');
+ const section=screen.getByTestId('players');
+ expect(section.textContent).toContain('125.0');
+ expect(section.textContent).toContain('D · N=2');
+ expect(section.textContent).toContain('OFF ORtg / DRtg');
+ expect(section.textContent).toContain('C · N=1');
+ const row=screen.getByText('Saved player').closest('tr')!;
+ expect(row.cells[10].textContent).toContain('-D · N=0');
+});
+
+it('H2H names both teams and explains team-oriented scores while keeping historical venues',()=>{
+ const game={league_id:100,league:'ACB Liga',season:'2026',game_id:'old',game_date:'2026-03-01',opponent:'Other',side:'away',
+  perspective_team:'Team',home_team:'Other',away_team:'Team',home_score:90,away_score:80,
+  points:80,opp_points:90,result:'L',quality:'C',reason_codes:[],quarters:{},opponent_quarters:{},counts:{}};
+ const block={identity:{league_id:100,league:'ACB Liga',season:'2027',game_id:'target'},available:true,
+  data:{teams:{home:{team_name:'Team',history:[],recent_games:[],splits:{}},away:{team_name:'Other',history:[],recent_games:[],splits:{}}},
+   h2h_games:[game],h2h:{games_available:1,truncated:false}}} as unknown as CenterBlock<TeamFormData>;
+ render(<TeamFormSection read={{data:block,error:''}} league="acb-liga" venues={{home:'all',away:'all'}} onVenueChange={vi.fn()}/>);
+ const h2h=screen.getByTestId('h2h');
+ expect(h2h.querySelector('h3')?.textContent).toContain('Team — Other');
+ expect(h2h.querySelector('caption')?.textContent).toContain('Team → соперник');
+ const row=h2h.querySelector('tr[title]')!;
+ expect(row.getAttribute('title')).toContain('Other 90:80 Team (Home : Away)');
+ expect(row.textContent).toContain('80:90');
+ expect(row.textContent).toContain('Away');
+ expect(h2h.querySelector('thead')?.textContent).toContain('Pace40');
 });

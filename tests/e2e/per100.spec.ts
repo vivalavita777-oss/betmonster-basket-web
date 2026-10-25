@@ -544,3 +544,38 @@ test('local revision: Expected Confirmed and scheduled projections are separate 
  await page.screenshot({path:`${screenshots}/local-revision-schedule-${info.project.name}.png`,fullPage:true});
  expect(errors).toEqual([]);expect(failures).toEqual([]);
 });
+
+
+test('local metrics: Players V4 exposes real ON OFF rates with quality',async({page},info)=>{
+ test.setTimeout(180000);const errors:string[]=[];const failures:string[]=[];
+ page.on('pageerror',e=>errors.push(e.message));page.on('response',r=>{if(r.url().includes('/api/backend/api/v2/')&&r.status()>=500)failures.push(`${r.status()} ${r.url()}`)});
+ await page.goto('/games/euroleague/2027/52?lang=ru');
+ await page.getByRole('tab',{name:'Игроки',exact:true}).click();
+ await expect(page.getByTestId('players')).toContainText('Kameron Taylor',{timeout:30000});
+ const pregame=page.getByRole('button',{name:'Pregame AS-OF',exact:true});if(await pregame.count())await pregame.click();
+ const row=page.getByTestId('players').locator('tbody tr').filter({hasText:'Kameron Taylor'}).first();
+ await expect(row).toContainText('132.6',{timeout:30000});await expect(row).toContainText('106.0');await expect(row).toContainText('C · N=5');
+ await expect(page.getByTestId('players')).toContainText('OFF ORtg / DRtg');
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await page.screenshot({path:`${screenshots}/local-player-v4-${info.project.name}.png`,fullPage:true});
+ expect(errors).toEqual([]);expect(failures).toEqual([]);
+});
+
+test('local metrics: NBA Pace48 shared and H2H perspective',async({page},info)=>{
+ test.setTimeout(180000);const errors:string[]=[];const failures:string[]=[];
+ page.on('pageerror',e=>errors.push(e.message));page.on('response',r=>{if(r.url().includes('/api/backend/api/v2/')&&r.status()>=500)failures.push(`${r.status()} ${r.url()}`)});
+ await page.goto('/games/nba/2027/0022600104?lang=ru');
+ await page.getByRole('tab',{name:'Форма команд',exact:true}).click();
+ const home=page.getByTestId('team-form-home');await expect(home.locator('.mc-kpi-table')).toContainText('Pace48',{timeout:30000});
+ await expect(home.locator('.mc-kpi-table tbody')).toContainText('101.3',{timeout:30000});
+ await expect(home).toContainText('Pace48: N=2');await expect(page.getByTestId('pace-basis-home')).toContainText('2880');
+ const h2h=page.getByTestId('h2h');await expect(h2h.locator('h3')).toContainText('Charlotte Hornets — Miami Heat');
+ await expect(h2h.locator('caption')).toContainText('Charlotte Hornets → соперник');
+ const data=await (await page.request.get('/api/backend/api/v2/games/nba/2027/0022600104/team-form')).json();
+ const game=data.data.h2h_games.find((g:{side:string})=>g.side==='away');
+ expect(game.perspective_team).toBe('Charlotte Hornets');expect(game.points).toBe(game.away_score);
+ const past=h2h.locator('tr').filter({has:page.locator(`a[href$="/${game.game_id}"]`)});await expect(past).toContainText(`${game.points}:${game.opp_points}`);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await page.screenshot({path:`${screenshots}/local-nba-pace48-${info.project.name}.png`,fullPage:true});
+ expect(errors).toEqual([]);expect(failures).toEqual([]);
+});
