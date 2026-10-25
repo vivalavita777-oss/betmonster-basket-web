@@ -443,3 +443,19 @@ it('H2H names both teams and explains team-oriented scores while keeping histori
  expect(row.textContent).toContain('Away');
  expect(h2h.querySelector('thead')?.textContent).toContain('Pace40');
 });
+
+
+it('NBA player ratings use official values without changing traditional stats or PBP seconds',async()=>{
+ const data=rosterFixture();data.ratings_source='NBA_OFFICIAL';
+ const player=data.teams.home.players[0];
+ player.onoff={on:{seconds_on:1200,ortg:999,drtg:998},off:{seconds_off:600,ortg:997,drtg:996},net_onoff:888} as any;
+ player.official_onoff={on:{ortg:111,drtg:117,net_rtg:-6},off:{ortg:94.5,drtg:106.8,net_rtg:-12.3},net_onoff:6.3} as any;
+ vi.stubGlobal('fetch',vi.fn(async()=>({ok:true,json:async()=>({available:true,data})})));
+ render(<PlayersSection base="/api/v2/games/nba/2027/official" window="season" side="all" finished={false}/>);
+ const row=(await screen.findByText('home0')).closest('tr')!;
+ expect(row.cells[11].textContent).toBe('1200');expect(row.cells[12].textContent).toBe('600');
+ expect(row.cells[13].textContent).toBe('111.0 / 117.0');expect(row.cells[14].textContent).toBe('94.5 / 106.8');
+ expect(row.textContent).not.toContain('999.0');
+ const missing=(await screen.findByText('home1')).closest('tr')!;
+ expect(missing.cells[13].textContent).toBe('- / -');
+});

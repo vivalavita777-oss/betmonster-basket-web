@@ -804,3 +804,27 @@ test('Players real Lakers history excludes one or both players without summing O
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  expect(errors).toEqual([]);expect(failures).toEqual([]);
 });
+
+
+test('NBA Players official ratings keep PBP roster history and other sections intact',async({page},info)=>{
+ test.setTimeout(180000);const errors:string[]=[];const failures:string[]=[];
+ page.on('pageerror',e=>errors.push(e.message));page.on('response',r=>{if(r.url().includes('/api/backend/api/v2/')&&r.status()>=500)failures.push(`${r.status()} ${r.url()}`)});
+ await page.goto('/games/nba/2027/0022600112?lang=ru');
+ const loaded=page.waitForResponse(r=>r.url().includes('/nba/2027/0022600112/players?')&&r.status()===200);
+ await page.getByRole('tab',{name:'Игроки',exact:true}).click();const api=await (await loaded).json();
+ expect(api.data.ratings_source).toBe('NBA_OFFICIAL');
+ const home=page.getByTestId('players-team-home');await expect(home).toContainText('NBA Official',{timeout:30000});
+ const p=api.data.teams.home.players.find((p:any)=>p.player_id==='1628374');
+ const row=home.locator('tbody tr').filter({hasText:'Lauri Markkanen'});const cells=row.locator('td');
+ await expect(cells.nth(13)).toHaveText(`${p.official_onoff.on.ortg.toFixed(1)} / ${p.official_onoff.on.drtg.toFixed(1)}`);
+ await expect(cells.nth(14)).toHaveText(`${p.official_onoff.off.ortg.toFixed(1)} / ${p.official_onoff.off.drtg.toFixed(1)}`);
+ expect(p.official_onoff.on.drtg).toBeCloseTo(117.0,1);expect(p.onoff.on.drtg).toBeCloseTo(117.8,1);
+ await expect(cells.nth(11)).toHaveText(p.onoff.on.seconds_on.toFixed(0));
+ await expect(home.getByTestId('roster-history-sample')).toContainText('96:00');
+ await expect(home.getByTestId('roster-history').locator('.mc-roster-history-metrics b').first()).toHaveText('108.3');
+ await page.getByRole('switch',{name:'Utah Jazz: Lauri Markkanen',exact:true}).click();
+ await expect(cells.nth(13)).toHaveText(`${p.official_onoff.on.ortg.toFixed(1)} / ${p.official_onoff.on.drtg.toFixed(1)}`);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await page.evaluate(()=>scrollTo(0,0));await page.screenshot({path:`reports/players-nba-official-${info.project.name}.png`,fullPage:true});
+ expect(errors).toEqual([]);expect(failures).toEqual([]);
+});
