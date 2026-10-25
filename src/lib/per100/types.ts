@@ -38,7 +38,7 @@ export type SavedModel = {home:number|null;away:number|null;total:number|null;sp
 export type CalculationSummary = {variants:Array<{stage:string;models:Record<string,SavedModel|null>;generated_at:string|null}>;selected_stage:string};
 export type HistoryPage = {items:HistoryGame[];team_name:string;next_offset:number|null;offset:number;limit:number;total:number};
 
-export type HistoricalSegmentMetric = Omit<CenterRate,'game_ids'|'games_used'> & {basis:string;game_ids:string[]|null;games_used:number|null;excluded_reasons?:Record<string,string[]>};
+export type HistoricalSegmentMetric = Omit<CenterRate,'game_ids'|'games_used'> & {basis:string;game_ids:string[]|null;games_used:number|null;observations?:number|null;excluded_reasons?:Record<string,string[]>};
 export type HistoricalSegmentSide = {event_time:Record<string,HistoricalSegmentMetric>;possession_end:Record<string,HistoricalSegmentMetric>;overlap:Record<string,HistoricalSegmentMetric>;display:Record<string,HistoricalSegmentMetric>};
 export type HistoricalSegment = {name:string;period:string;start:number;end:number;for:HistoricalSegmentSide;against:HistoricalSegmentSide};
 export type HistoricalSegmentsData = {team_side:'home'|'away';team_name:string;window_sec:string;window:'season';rows:HistoricalSegment[];periods:string[];sample?:{games_available:number;pbp_games:number;game_ids:string[]};warnings:string[];provenance:{profile_id:number;target_game_id:string;history_cutoff_at:string;generated_at:string|null;profile_generated_at:string|null;source_game_ids:string[];publication_status:string;contract_version:string;aggregation_version:string;aggregation_fingerprint:string;freshness:string;changed_source_game_ids:string[]}|null};

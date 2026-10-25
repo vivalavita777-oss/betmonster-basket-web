@@ -578,11 +578,28 @@ for(const [league,game] of [['acb-liga','105405'],['euroleague','52'],['nbl','33
   expect(api.data.provenance.source_game_ids).not.toContain(game);
   const regulation=api.data.rows.filter((r:{period:string})=>r.period.startsWith('Q'));
   await expect(root.locator('.segCard')).toHaveCount(regulation.length);
+  const tableToggle=root.getByText('Все метрики по отрезкам · таблица',{exact:true});
+  await tableToggle.click();
+  const tableRow=root.locator('.segMetricsTable tbody tr').first();
+  for(const [offset,key] of ['seconds','tov','oreb','dreb','ast','fouls'].entries()){
+   const cell=tableRow.locator('td').nth(7+offset);
+   for(const [index,side] of ['for','against'].entries()){
+    const metric=regulation[0][side].display[key];
+    await expect(cell.locator('span').nth(index)).toHaveText(metric.value==null?'-':metric.value.toFixed(1));
+    await expect(cell.locator('span').nth(index)).toHaveAttribute('title',new RegExp(`N=${metric.games_used}`));
+    if(metric.numerator!=null)await expect(cell.locator('span').nth(index)).toHaveAttribute('title',new RegExp('Сумма: '+metric.numerator.toFixed(2)));
+   }
+  }
+  await tableToggle.click();
   if(league==='nba')await expect(root.getByRole('button',{name:'Q1 · 10:00–12:00',exact:true})).toBeVisible();
   await root.locator('.segCard').first().click();
   await expect(root.getByTestId('segment-details')).toContainText('EVENT_TIME');
   await expect(root.getByTestId('segment-details')).toContainText('POSSESSION_END');
   await expect(root.getByTestId('segment-details')).toContainText('OVERLAP');
+  await expect(root.getByTestId('segment-details')).toContainText('Медиана длительности, с');
+  await expect(root.getByTestId('segment-details')).toContainText('P25 длительности, с');
+  await expect(root.getByTestId('segment-details')).toContainText('P75 длительности, с');
+  await expect(root.getByTestId('segment-details')).toContainText('Завершение: потеря');
   await root.getByRole('button',{name:'PPP',exact:true}).click();
   await root.getByRole('button',{name:'Четверть',exact:true}).click();
   await expect(root.locator('.segCard')).toHaveCount(4);

@@ -9,9 +9,11 @@ afterEach(()=>{cleanup();vi.unstubAllGlobals()});
 it('segments use separate bases, real samples, native periods and lazy full-identity URLs',async()=>{
  const metric=(v:number|null,basis='EVENT_TIME')=>({value:v,quality:'D',basis,games_used:3,game_ids:['a','b','c'],reason_codes:[]});
  const side={event_time:Object.fromEntries(['points','fgm_2','fga_2','fgm_3','fga_3','ftm','fta'].map(k=>[k,metric(k==='points'?47:10)])),
-  possession_end:{settled_ppp:{...metric(45/27,'POSSESSION_END'),numerator:45,denominator:27},settled_possession_points:metric(45,'POSSESSION_END'),completed_possessions:metric(27,'POSSESSION_END')},
+  possession_end:{settled_ppp:{...metric(45/27,'POSSESSION_END'),numerator:45,denominator:27},settled_possession_points:metric(45,'POSSESSION_END'),completed_possessions:metric(27,'POSSESSION_END'),
+   completed_duration_median_sec:{...metric(17.5,'POSSESSION_END'),observations:25},completed_duration_p25_sec:metric(9,'POSSESSION_END'),completed_duration_p75_sec:metric(25,'POSSESSION_END'),turnover_ending:metric(2,'POSSESSION_END')},
   overlap:{offense_control_seconds_in_window:metric(400,'OVERLAP')},
-  display:{points:metric(47/3),ppp:{...metric(45/27,'POSSESSION_END'),numerator:45,denominator:27},two:metric(50),three:metric(null),seconds:metric(15,'POSSESSION_END')}};
+  display:{points:metric(47/3),ppp:{...metric(45/27,'POSSESSION_END'),numerator:45,denominator:27},two:metric(50),three:metric(null),seconds:{...metric(15,'POSSESSION_END'),numerator:375,denominator:25},
+   tov:{...metric(1.5),numerator:3,denominator:2,games_used:2,game_ids:['a','b']},oreb:{...metric(0),numerator:0,denominator:3},dreb:metric(null),ast:metric(4),fouls:metric(2.5)}};
  const fetcher=vi.fn(async(url:string)=>{
   const query=new URL(url,'http://local').searchParams;const team_side=query.get('team_side'),window_sec=query.get('window_sec');
   return {ok:true,json:async()=>({available:true,identity:{league_id:20,season:'2027'},data:{team_side,window_sec,team_name:team_side==='home'?'Girona':'Coruna',
@@ -27,6 +29,20 @@ it('segments use separate bases, real samples, native periods and lazy full-iden
  expect(screen.getByTestId('segment-details').textContent).toContain('45 / 45');
  expect(screen.getByTestId('segment-details').textContent).toContain('OVERLAP');
  expect(screen.getByTestId('segment-details').textContent).toContain('D');
+ const table=screen.getByTestId('historical-segments').querySelector('.segMetricsTable')!;
+ const cells=table.querySelector('tbody tr')!.children;
+ expect(cells[7].textContent).toBe('15.0 / 15.0');
+ expect(cells[8].textContent).toBe('1.5 / 1.5');
+ expect(cells[8].querySelector('span')!.title).toContain('Сумма: 3.00');
+ expect(cells[8].querySelector('span')!.title).toContain('N=2');
+ expect(cells[8].querySelector('span')!.title).toContain('a, b');
+ expect(cells[9].textContent).toBe('0.0 / 0.0');
+ expect(cells[10].textContent).toBe('- / -');
+ expect(screen.getByText('Медиана длительности, с').parentElement!.textContent).toContain('17.50 / 17.50');
+ expect(screen.getByText('Медиана длительности, с').parentElement!.querySelector('b')!.title).toContain('25');
+ expect(screen.getByText('P25 длительности, с').parentElement!.textContent).toContain('9.00 / 9.00');
+ expect(screen.getByText('P75 длительности, с').parentElement!.textContent).toContain('25.00 / 25.00');
+ expect(screen.getByText('Завершение: потеря').parentElement!.textContent).toContain('2 / 2');
  expect(screen.queryByRole('button',{name:'OT2 · 3:20–5:00'})).toBeNull();
  fireEvent.click(screen.getByRole('button',{name:'OT2'}));
  expect(screen.getByRole('button',{name:'OT2 · 3:20–5:00'})).toBeTruthy();
