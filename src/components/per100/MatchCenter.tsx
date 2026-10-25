@@ -67,25 +67,29 @@ function segmentRegulation(rows:HistoricalSegment[],side:'for'|'against',metric:
 export function SegmentsSection({base,home,away}:{base:string;home:string;away:string}){
  const {t}=useLocale();const [teamSide,setTeamSide]=useState<'home'|'away'>('home');
  const [width,setWidth]=useState('300');const [period,setPeriod]=useState('all');
+ const [window,setWindow]=useState('season');const [venue,setVenue]=useState('all');
  const [metric,setMetric]=useState('points');const [selected,setSelected]=useState<string|null>(null);
- const response=useRead<CenterBlock<HistoricalSegmentsData>>(`${base}/segments?team_side=${teamSide}&window_sec=${width}`);
- // Never display the previous team/grid while a new request is being mounted.
- const read={...response,data:response.data?.data.team_side===teamSide&&response.data.data.window_sec===width?response.data:null};
+ const response=useRead<CenterBlock<HistoricalSegmentsData>>(`${base}/segments?team_side=${teamSide}&window_sec=${width}&window=${window}&side=${venue}`);
+ // Never display a previous team, grid or cohort while the new request mounts.
+ const read={...response,data:response.data?.data.team_side===teamSide&&response.data.data.window_sec===width&&response.data.data.window===window&&response.data.data.side===venue?response.data:null};
+ const windowLabels:Record<string,string>={season:'Season',last5:'L5',last10:'L10'};
+ const venueLabels:Record<string,string>={all:'Overall',home:'Home',away:'Away'};
  const labels:Record<string,string>={points:t('Очки / матч','Points per game'),ppp:'PPP',two:'2PT%',three:'3PT%',seconds:t('Сек / владение','Sec / possession')};
  const digits=metric==='ppp'?3:1;
  const metricTooltip=(m:HistoricalSegmentMetric|undefined,side:string)=>`${side} · ${segmentTip(m)}${m?.numerator!=null?`\n${t('Сумма','Sum')}: ${value(m.numerator,2)}`:''}${m?.denominator!=null?` · ${m.basis==='POSSESSION_END'?t('Владений','Possessions'):t('Знаменатель','Denominator')}: ${value(m.denominator,0)}`:''}${m?.observations!=null?`\n${t('Владений с известной длительностью','Possessions with known duration')}: ${value(m.observations,0)}`:''}`;
  const metricPair=(r:HistoricalSegment,key:string,precision=1)=><td key={key}>{(['for','against'] as const).map((s,index)=><Fragment key={s}>{index>0?' / ':''}<span tabIndex={0} title={metricTooltip(r[s].display[key],s==='for'?'Team':'Opp')}>{value(r[s].display[key]?.value,precision)}</span></Fragment>)}</td>;
- const choices=(options:Array<[string,string]>,current:string,change:(v:string)=>void)=> <div className="segButtonGroup">{options.map(([v,label])=><button type="button" key={v} className={'segChoice'+(current===v?' isActive':'')} aria-pressed={current===v} onClick={()=>change(v)}>{label}</button>)}</div>;
+ const choices=(options:Array<[string,string]>,current:string,change:(v:string)=>void,label?:string)=> <div className="segButtonGroup" role="group" aria-label={label}>{options.map(([v,label])=><button type="button" key={v} className={'segChoice'+(current===v?' isActive':'')} aria-pressed={current===v} onClick={()=>change(v)}>{label}</button>)}</div>;
  return <section className="panel segRoot" data-testid="historical-segments">
   <div className="segTop"><div><h2>{t('Отрезки · PBP','Segments · PBP')}</h2><div className="segLead">{t('Профиль предыдущих игр команды до начала этого матча. Очки за игру, результативность владений и реализация бросков.','Team history before this game. Points per game, possession efficiency and shot accuracy.')}</div></div></div>
   <div className="segControls">
    <div className="segControlLine"><span className="segLabel">{t('Команда','Team')}</span>{choices([['home',home],['away',away]],teamSide,v=>{setTeamSide(v as 'home'|'away');setPeriod('all');setSelected(null)})}</div>
+   <div className="segControlLine"><span className="segLabel">{t('Выборка','Sample')}</span>{choices(Object.entries(windowLabels),window,v=>{setWindow(v);setPeriod('all');setSelected(null)},'Segments window')}<span className="segVenueLabel">{t('Площадка','Venue')}</span>{choices(Object.entries(venueLabels),venue,v=>{setVenue(v);setPeriod('all');setSelected(null)},'Segments venue')}</div>
    <div className="segControlLine"><span className="segLabel">{t('Размер отрезка','Segment size')}</span>{choices([['quarter',t('Четверть','Quarter')],['300','5:00'],['200','3:20'],['120','2:00']],width,v=>{setWidth(v);setSelected(null)})}</div>
    <div className="segControlLine"><span className="segLabel">{t('Период','Period')}</span>{choices([['all',t('Все Q1–Q4','All Q1–Q4')],...(read.data?.data.periods||[]).map(p=>[p,p] as [string,string])],period,v=>{setPeriod(v);setSelected(null)})}</div>
    <div className="segControlLine"><span className="segLabel">{t('Показатель','Metric')}</span>{choices(Object.entries(labels),metric,setMetric)}</div>
   </div>
   <Load read={read}>{block=>{
-   const data=block.data;if(!block.available)return <div className="empty" role="status"><p>{t('Готовый предматчевый PBP-срез для этой команды недоступен. История игр может существовать отдельно.','A saved pregame PBP snapshot is unavailable for this team. Game history may exist separately.')}</p><SourceReason reason={block.reason}/></div>;
+   const data=block.data;if(!block.available)return <div className="empty" role="status"><p>{block.reason==='NO_HISTORY_IN_SELECTED_SLICE'?t('В выбранной выборке до начала этого матча нет игр.','There are no games in this selection before tipoff.'):t('Готовый предматчевый PBP-срез для этой выборки недоступен. История игр может существовать отдельно.','A saved pregame PBP snapshot is unavailable for this selection. Game history may exist separately.')}</p><SourceReason reason={block.reason}/></div>;
    const rows=data.rows.filter(r=>period==='all'?r.period.startsWith('Q'):r.period===period);
    const chosen=rows.find(r=>r.name===selected)||rows[0];
    const numeric=rows.flatMap(r=>[r.for.display[metric].value,r.against.display[metric].value]).filter((v):v is number=>v!=null&&Number.isFinite(v));
@@ -113,7 +117,7 @@ export function SegmentsSection({base,home,away}:{base:string;home:string;away:s
     ...([['made_fg_ending',t('Завершение: попадание','Ending: made field goal')],['missed_def_reb_ending',t('Завершение: промах и подбор защиты','Ending: miss and defensive rebound')],['ft_ending',t('Завершение: штрафные','Ending: free throws')],['turnover_ending',t('Завершение: потеря','Ending: turnover')],['other_ending',t('Завершение: прочее','Ending: other')]] as Array<[string,string]>).map(([key,label]):[string,(s:'for'|'against')=>string,string,(s:'for'|'against')=>HistoricalSegmentMetric|undefined]=>[label,s=>value(chosen?.[s].possession_end[key]?.value,0),'POSSESSION_END · Σ',s=>chosen?.[s].possession_end[key]]),
    ];
    return <>
-    <p className="segLead">{data.team_name} · AS-OF #{meta?.target_game_id} · N={n??'—'} · {t('Сезон','Season')} {block.identity.season}</p>
+    <p className="segLead" data-testid="segments-sample">{data.team_name} · AS-OF #{meta?.target_game_id} · {windowLabels[data.window]} · {venueLabels[data.side]} · N={n??'—'} · {t('Сезон','Season')} {block.identity.season}</p>
     {data.warnings.length>0&&<div className="segWarning" role="status">{data.warnings.includes('SOURCE_FINGERPRINT_CHANGED')?t('Исходные матчевые агрегаты обновились после формирования этого среза. Здесь показан сохранённый AS-OF; требуется обновление командного агрегата.','Source game aggregates changed after this snapshot was generated. These are saved AS-OF values; the team aggregate needs refreshing.'):t('Часть исходных данных имеет предупреждения. Доступные метрики показаны с их качеством; выборка и причины — в деталях.','Some source data carries warnings. Available metrics retain their quality; samples and reasons are in the details.')} <span className="small">{data.warnings.join(' · ')}</span></div>}
     {data.rows.some(r=>(['for','against'] as const).some(s=>r[s].display.ppp.reason_codes.includes('NONCANONICAL_GAP_MARKER_PRESENT')))&&<p className="segLead">{t('Поток владений частичный: PPP и время относятся только к сохранённым завершённым владениям. Это может быть небольшая часть истории; число владений указано в деталях.','The possession flow is partial: PPP and duration describe only saved completed possessions. This may be a small part of the history; possession counts are shown in the details.')}</p>}
     <div className="segStats">

@@ -570,6 +570,10 @@ for(const [league,game] of [['acb-liga','105405'],['euroleague','52'],['nbl','33
   await page.getByRole('tab',{name:'Отрезки',exact:true}).click();
   const root=page.getByTestId('historical-segments');
   await expect(root.locator('.segCards .segCard').first()).toBeVisible({timeout:30000});
+  const rootBox=await root.boundingBox();
+  expect(rootBox!.x).toBeGreaterThanOrEqual(0);
+  expect(rootBox!.x+rootBox!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  if(info.project.name==='chromium'&&page.viewportSize()!.width>=1400)expect(rootBox!.width).toBeCloseTo(page.viewportSize()!.width-48,0);
   await root.getByRole('button',{name:'3:20',exact:true}).click();
   const url=`/api/backend/api/v2/games/${league}/2027/${game}/segments?team_side=home&window_sec=200`;
   const response=await page.request.get(url);expect(response.status()).toBe(200);
@@ -613,6 +617,47 @@ for(const [league,game] of [['acb-liga','105405'],['euroleague','52'],['nbl','33
   expect(errors).toEqual([]);expect(failures).toEqual([]);
  });
 }
+
+test('historical segments filters use saved window and venue cohorts',async({page},info)=>{
+ test.setTimeout(180000);
+ const errors:string[]=[];const failures:string[]=[];
+ page.on('pageerror',e=>errors.push(e.message));
+ page.on('response',r=>{if(r.url().includes('/api/backend/api/v2/')&&r.status()>=500)failures.push(`${r.status()} ${r.url()}`)});
+ await page.goto('/games/euroleague/2027/75?lang=ru');
+ await page.getByRole('tab',{name:'Отрезки',exact:true}).click();
+ const root=page.getByTestId('historical-segments');
+ await expect(root.locator('.segCard').first()).toBeVisible({timeout:30000});
+ const tableToggle=root.getByText('Все метрики по отрезкам · таблица',{exact:true});await tableToggle.click();
+ const cohorts:Record<string,string[]>={};
+ for(const [window,label] of [['season','Season'],['last5','L5'],['last10','L10']]){
+  await root.getByRole('group',{name:'Segments window',exact:true}).getByRole('button',{name:label,exact:true}).click();
+  for(const [side,sideLabel] of [['all','Overall'],['home','Home'],['away','Away']]){
+   await root.getByRole('group',{name:'Segments venue',exact:true}).getByRole('button',{name:sideLabel,exact:true}).click();
+   const response=await page.request.get(`/api/backend/api/v2/games/euroleague/2027/75/segments?team_side=home&window_sec=300&window=${window}&side=${side}`);
+   expect(response.status()).toBe(200);const api=await response.json();expect(api.available).toBe(true);
+   cohorts[`${window}/${side}`]=api.data.sample.game_ids;
+   await expect(root.getByTestId('segments-sample')).toContainText(`${label} · ${sideLabel} · N=${api.data.sample.games_available}`,{timeout:30000});
+   const data=api.data.rows[0];const cells=root.locator('.segMetricsTable tbody tr').first().locator('td');
+   await expect(cells.nth(2)).toHaveText(data.for.display.points.value==null?'-':data.for.display.points.value.toFixed(2));
+   const card=root.locator('.segCard').first();
+   await expect(card.locator('.segBarRow b').first()).toHaveText(data.for.display.points.value==null?'-':data.for.display.points.value.toFixed(1));
+   expect(api.data.provenance.source_game_ids).toEqual(api.data.sample.game_ids);
+   expect(api.data.sample.game_ids).not.toContain('75');
+  }
+ }
+ expect(cohorts['season/all'].length).toBeGreaterThan(5);
+ expect(cohorts['last5/all']).toEqual(cohorts['season/all'].slice(-5));
+ expect(cohorts['last5/home']).toEqual(cohorts['season/home'].slice(-5));
+ expect(cohorts['last5/away']).toEqual(cohorts['season/away'].slice(-5));
+ expect(cohorts['season/home'].filter(id=>cohorts['season/away'].includes(id))).toEqual([]);
+ await root.getByRole('group',{name:'Segments window',exact:true}).getByRole('button',{name:'L5',exact:true}).click();
+ await root.getByRole('group',{name:'Segments venue',exact:true}).getByRole('button',{name:'Overall',exact:true}).click();
+ await expect(root.getByTestId('segments-sample')).toContainText('L5 · Overall · N=5');
+ await page.evaluate(()=>scrollTo(0,0));
+ await page.screenshot({path:`${screenshots}/segments-filters-${info.project.name}.png`,fullPage:true});
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ expect(errors).toEqual([]);expect(failures).toEqual([]);
+});
 
 test('local metrics: NBA Pace48 shared and H2H perspective',async({page},info)=>{
  test.setTimeout(180000);const errors:string[]=[];const failures:string[]=[];

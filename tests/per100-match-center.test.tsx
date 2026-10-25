@@ -15,8 +15,8 @@ it('segments use separate bases, real samples, native periods and lazy full-iden
   display:{points:metric(47/3),ppp:{...metric(45/27,'POSSESSION_END'),numerator:45,denominator:27},two:metric(50),three:metric(null),seconds:{...metric(15,'POSSESSION_END'),numerator:375,denominator:25},
    tov:{...metric(1.5),numerator:3,denominator:2,games_used:2,game_ids:['a','b']},oreb:{...metric(0),numerator:0,denominator:3},dreb:metric(null),ast:metric(4),fouls:metric(2.5)}};
  const fetcher=vi.fn(async(url:string)=>{
-  const query=new URL(url,'http://local').searchParams;const team_side=query.get('team_side'),window_sec=query.get('window_sec');
-  return {ok:true,json:async()=>({available:true,identity:{league_id:20,season:'2027'},data:{team_side,window_sec,team_name:team_side==='home'?'Girona':'Coruna',
+  const query=new URL(url,'http://local').searchParams;const team_side=query.get('team_side'),window_sec=query.get('window_sec'),window=query.get('window'),sideFilter=query.get('side');
+  return {ok:true,json:async()=>({available:true,identity:{league_id:20,season:'2027'},data:{team_side,window_sec,window,side:sideFilter,team_name:team_side==='home'?'Girona':'Coruna',
    rows:[{name:'Q1:600-720',period:'Q1',start:600,end:720,for:side,against:side},{name:'OT2:200-300',period:'OT2',start:200,end:300,for:side,against:side}],
    periods:['Q1','OT2'],warnings:['PUBLISHED_PARTIAL'],sample:{games_available:3},
    provenance:{target_game_id:'target',source_game_ids:['a','b','c'],publication_status:'PUBLISHED_PARTIAL'}}})};
@@ -24,7 +24,7 @@ it('segments use separate bases, real samples, native periods and lazy full-iden
  vi.stubGlobal('fetch',fetcher);
  render(<SegmentsSection base="/api/v2/games/nba/2027/target" home="Girona" away="Coruna"/>);
  await screen.findByRole('button',{name:'Q1 · 10:00–12:00'});
- expect(fetcher.mock.calls[0][0]).toBe('/api/backend/api/v2/games/nba/2027/target/segments?team_side=home&window_sec=300');
+ expect(fetcher.mock.calls[0][0]).toBe('/api/backend/api/v2/games/nba/2027/target/segments?team_side=home&window_sec=300&window=season&side=all');
  expect(screen.getByTestId('segment-details').textContent).toContain('1.667');
  expect(screen.getByTestId('segment-details').textContent).toContain('45 / 45');
  expect(screen.getByTestId('segment-details').textContent).toContain('OVERLAP');
@@ -51,10 +51,37 @@ it('segments use separate bases, real samples, native periods and lazy full-iden
  expect(fetcher.mock.calls.at(-1)?.[0]).toContain('team_side=away&window_sec=300');
  fireEvent.click(screen.getByRole('button',{name:'3:20'}));
  await waitFor(()=>expect(fetcher.mock.calls.at(-1)?.[0]).toContain('team_side=away&window_sec=200'));
+ fireEvent.click(screen.getByRole('button',{name:'L5'}));
+ await waitFor(()=>expect(screen.getByTestId('segments-sample').textContent).toContain('L5 · Overall'));
+ expect(fetcher.mock.calls.at(-1)?.[0]).toContain('window=last5&side=all');
+ fireEvent.click(screen.getByRole('button',{name:'Away'}));
+ await waitFor(()=>expect(screen.getByTestId('segments-sample').textContent).toContain('L5 · Away'));
+ expect(fetcher.mock.calls.at(-1)?.[0]).toContain('window=last5&side=away');
+ fireEvent.click(screen.getByRole('button',{name:'L10'}));
+ await waitFor(()=>expect(screen.getByTestId('segments-sample').textContent).toContain('L10 · Away'));
+});
+
+it('segments clear old charts while a different ASOF cohort is loading and explain an empty venue',async()=>{
+ const pending:Array<(value:unknown)=>void>=[];
+ const fetcher=vi.fn(()=>new Promise(resolve=>pending.push(resolve)));
+ vi.stubGlobal('fetch',fetcher);
+ render(<SegmentsSection base="/api/v2/games/nbl/2027/target" home="Team A" away="Team B"/>);
+ const empty=(window:string,side:string,reason:string)=>({ok:true,json:async()=>({available:false,reason,data:{team_side:'home',window_sec:'300',window,side,rows:[],periods:[],warnings:[],provenance:null}})});
+ await act(async()=>pending[0](empty('season','all','NO_EXACT_ASOF_PBP_SNAPSHOT')));
+ expect(screen.getByText(/История игр может существовать отдельно/)).toBeTruthy();
+ fireEvent.click(screen.getByRole('button',{name:'L5'}));
+ expect(screen.queryByText(/История игр может существовать отдельно/)).toBeNull();
+ expect(screen.getByText('Загрузка…')).toBeTruthy();
+ fireEvent.click(screen.getByRole('button',{name:'Home'}));
+ await act(async()=>pending[2](empty('last5','home','NO_HISTORY_IN_SELECTED_SLICE')));
+ await screen.findByText('В выбранной выборке до начала этого матча нет игр.');
+ await act(async()=>pending[1](empty('last5','all','NO_EXACT_ASOF_PBP_SNAPSHOT')));
+ expect(screen.getByText('В выбранной выборке до начала этого матча нет игр.')).toBeTruthy();
+ expect(screen.queryByText(/История игр может существовать отдельно/)).toBeNull();
 });
 
 it('segments report a missing ASOF snapshot without claiming that all game history is missing',async()=>{
- vi.stubGlobal('fetch',vi.fn(async()=>({ok:true,json:async()=>({available:false,reason:'NO_EXACT_ASOF_PBP_SNAPSHOT',data:{team_side:'home',window_sec:'300',rows:[],periods:[],warnings:[],provenance:null}})})));
+ vi.stubGlobal('fetch',vi.fn(async()=>({ok:true,json:async()=>({available:false,reason:'NO_EXACT_ASOF_PBP_SNAPSHOT',data:{team_side:'home',window_sec:'300',window:'season',side:'all',rows:[],periods:[],warnings:[],provenance:null}})})));
  render(<SegmentsSection base="/api/v2/games/acb-liga/2027/no-snapshot" home="Home" away="Away"/>);
  await screen.findByText('NO_EXACT_ASOF_PBP_SNAPSHOT',{selector:'p'});
  expect(screen.getByText(/История игр может существовать отдельно/)).toBeTruthy();
