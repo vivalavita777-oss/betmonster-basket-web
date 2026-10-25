@@ -1,6 +1,6 @@
 import {act,cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {afterEach,expect,it,vi} from 'vitest';
-import {CalculationsSection,LineMarketsSection,TeamFormSection,PlayersSection,SegmentsSection,useRead,calculateM2Scenario} from '@/components/per100/MatchCenter';
+import {CalculationsSection,LineMarketsSection,TeamFormSection,PlayersSection,SegmentsSection,useRead,calculateM2Scenario,calculateLineupHistory} from '@/components/per100/MatchCenter';
 import type {CenterBlock,MarketsData,PrematchData,TeamFormData} from '@/lib/per100/types';
 import {StrictMode} from 'react';
 
@@ -335,10 +335,10 @@ it('Players keeps numeric D and NULL, hides GP zero and diagnostic columns',asyn
  expect(section.textContent).toContain('OFF ORtg / DRtg');
  expect(section.textContent).not.toContain('C · N=1');
  const row=screen.getByText('Saved player').closest('tr')!;
- expect(row.cells[10].textContent).toBe('1200');
- expect(row.cells[11].textContent).toBe('600');
- expect(row.cells[12].textContent).toBe('125.0 / -');
- expect(row.cells[12].querySelector('span')?.title).toContain('D');
+ expect(row.cells[11].textContent).toBe('1200');
+ expect(row.cells[12].textContent).toBe('600');
+ expect(row.cells[13].textContent).toBe('125.0 / -');
+ expect(row.cells[13].querySelector('span')?.title).toContain('D');
 });
 
 function m2Fixture():import('@/lib/per100/types').M2ScenarioSeed{
@@ -362,18 +362,68 @@ it('M2 reprojects conserved NBA minutes on exclusion and restores the saved base
  expect(calculateM2Scenario(seed).forecast).toEqual(base.forecast);
 });
 
-it('M2 roster controls update locally, with no extra API request or inline quality labels',async()=>{
- const fetcher=vi.fn(async()=>({ok:true,json:async()=>({available:true,data:{teams:{},m2_scenario:m2Fixture()}})}));
+function rosterFixture():import('@/lib/per100/types').PlayersData{
+ const seed=m2Fixture();
+ return {m2_scenario:seed,window:'season',side:'all',teams:Object.fromEntries(['home','away'].map(side=>[side,{
+  team_name:side,game_players:[],players:seed.teams[side].players.map(p=>({player_id:p.player_id,player_name:p.name,gp:2,stats:{minutes:40},match_roster:{starter:p.player_id===side+'4',availability:'AVAILABLE'}})),
+  lineup_history:{game_ids:['a','b'],excluded_games:[],regulation:48,season:'2027',window:'season',side:'all',basis:'SAVED',stints:[
+   {game_id:'a',players:[0,1,2,3,4].map(n=>side+n),seconds:240,points_for:40,points_against:30,off_possessions:20,def_possessions:20,quality:'D',metric_quality:{},reason_codes:[]},
+   {game_id:'b',players:[1,2,3,4,5].map(n=>side+n),seconds:120,points_for:10,points_against:20,off_possessions:10,def_possessions:10,quality:'A',metric_quality:{},reason_codes:[]}]
+  }
+ }]))} as unknown as import('@/lib/per100/types').PlayersData;
+}
+
+it('integrates switches once per player, ranks starters first and keeps M2 separate',async()=>{
+ const fetcher=vi.fn(async()=>({ok:true,json:async()=>({available:true,data:rosterFixture()})}));
  vi.stubGlobal('fetch',fetcher);
- render(<PlayersSection base="/api/v2/games/nba/2027/m2" window="season" side="all" finished={false}/>);
- const player=await screen.findByRole('checkbox',{name:'home: home0'});
+ render(<PlayersSection base="/api/v2/games/nba/2027/m2-integrated" window="season" side="all" finished={false}/>);
+ const player=await screen.findByRole('switch',{name:'home: home0'});
+ expect(screen.queryByRole('checkbox')).toBeNull();expect(screen.getAllByText('home0')).toHaveLength(1);
+ expect(screen.getByTestId('players-team-home').querySelector('tbody tr td')?.textContent).toBe('home4');
  expect(screen.getByTestId('m2-scenario-forecast').textContent).toContain('254.4');
  fireEvent.click(player);
+ expect(player.getAttribute('aria-checked')).toBe('false');
+ expect(screen.getByTestId('players-team-home').querySelector('[data-testid="roster-history-sample"]')?.textContent).toContain('2:00');
  expect(screen.getByTestId('m2-scenario-forecast').textContent).toContain('132.0');
  expect(screen.getByTestId('m2-roster-home').textContent).toContain('240 / 240');
  expect(fetcher).toHaveBeenCalledTimes(1);
- fireEvent.click(screen.getByRole('button',{name:'Вернуть состав M2'}));
+ fireEvent.click(screen.getByRole('switch',{name:'home: home5'}));
+ expect(screen.getByTestId('players-team-home').textContent).toContain('При этих условиях сыгранных отрезков нет');
+ fireEvent.click(screen.getByRole('button',{name:'Вернуть состав из БД'}));
  expect(screen.getByTestId('m2-scenario-forecast').textContent).toContain('254.4');
+});
+
+it('pools only jointly matching five-player stints, keeps numeric D and propagates NULL',()=>{
+ const h=rosterFixture().teams.home.lineup_history!;
+ const all=calculateLineupHistory(h),one=calculateLineupHistory(h,['home0']);
+ expect(all.ortg).toBeCloseTo(100*50/30);expect(all.drtg).toBeCloseTo(100*50/30);
+ expect(all.pace).toBe(240); // 30 shared possessions in 6 minutes, normalized to 48.
+ expect(one.ortg).toBe(100);expect(one.drtg).toBe(200);expect(one.seconds).toBe(120);
+ expect(calculateLineupHistory(h,['home0','home5']).stints).toBe(0);
+ const partial=structuredClone(h);partial.stints[0].def_possessions=null;
+ expect(calculateLineupHistory(partial).ortg).toBeCloseTo(all.ortg!);
+ expect(calculateLineupHistory(partial).drtg).toBeNull();expect(calculateLineupHistory(partial).net).toBeNull();expect(calculateLineupHistory(partial).pace).toBeNull();
+ expect(calculateLineupHistory(partial).partial).toBe(true);
+ partial.stints[0].points_for=0;expect(calculateLineupHistory(partial).points_for).toBe(10);
+ expect(calculateLineupHistory(undefined).ortg).toBeNull();
+});
+
+it('refreshes the database roster, applies a new OUT and cancels polling on unmount',async()=>{
+ vi.useFakeTimers();let update=false;
+ const fetcher=vi.fn(async()=>{const data=rosterFixture();data.teams.home.players[0].injury_status='OUT';if(update)data.teams.home.players[0].match_roster!.availability='OUT';return {ok:true,json:async()=>({available:true,data})}});
+ vi.stubGlobal('fetch',fetcher);
+ try{
+  let root:ReturnType<typeof render>;
+  await act(async()=>{root=render(<PlayersSection base="/api/v2/games/nba/2027/refresh" window="season" side="all" finished={false}/>)});
+  expect(screen.getByRole('switch',{name:'home: home0'}).getAttribute('aria-checked')).toBe('true');
+  fireEvent.click(screen.getByRole('switch',{name:'home: home5'}));
+  update=true;await act(async()=>{await vi.advanceTimersByTimeAsync(30000)});
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  expect(screen.getByRole('switch',{name:'home: home5'}).getAttribute('aria-checked')).toBe('true');
+  expect(screen.getByRole('switch',{name:'home: home0'}).getAttribute('aria-checked')).toBe('false');
+  expect(screen.getByTestId('players-team-home').querySelector('[data-testid="roster-history-sample"]')?.textContent).toContain('2:00');
+  root!.unmount();await vi.advanceTimersByTimeAsync(30000);expect(fetcher).toHaveBeenCalledTimes(2);
+ }finally{vi.useRealTimers()}
 });
 
 it('H2H names both teams and explains team-oriented scores while keeping historical venues',()=>{

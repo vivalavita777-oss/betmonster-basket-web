@@ -201,3 +201,24 @@
 .per100 .mc-player-scenario-score{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;border-top:1px solid #304158;margin-top:16px;padding-top:12px}
 .per100 .mc-player-scenario-score b{font-size:24px;font-variant-numeric:tabular-nums}
 @media(max-width:780px){.per100 .mc-player-scenario-teams{grid-template-columns:1fr}.per100 .mc-player-scenario-score{grid-template-columns:repeat(2,minmax(0,1fr))}.per100 .mc-player-scenario .panel-head{flex-wrap:wrap}.per100 .mc-player-scenario-metrics b{font-size:20px}}
+
+/* One roster control per player; historical stints and forecast stay distinct. */
+.per100 .mc-roster-help{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:0 0 14px;color:#afc2d7;font-size:13px}
+.per100 .mc-roster-help p{margin:0}.per100 .mc-roster-help .btn{flex-shrink:0}
+.per100 .mc-roster-switch{display:inline-flex;align-items:center;gap:6px;border:1px solid #397958;background:#163c2b;color:#a9f3be;border-radius:20px;padding:5px 8px;min-width:65px;font-size:11px;font-weight:800;cursor:pointer}
+.per100 .mc-roster-switch span{width:12px;height:12px;background:#74dc91;border-radius:50%;display:block}
+.per100 .mc-roster-switch[aria-checked="false"]{background:#47202b;border-color:#9a4556;color:#ffc2c9;flex-direction:row-reverse}
+.per100 .mc-roster-switch[aria-checked="false"] span{background:#f58293}
+.per100 .mc-roster-switch:focus-visible{outline:2px solid #c1f786;outline-offset:3px}
+.per100 .mc-roster-excluded td:first-child{color:#a4adbf}
+.per100 .mc-roster-history{padding:14px;background:#0a192a;border:1px solid #2b435d;border-radius:9px;margin-bottom:14px;min-width:0}
+.per100 .mc-roster-history h4{font-size:17px;margin:0}.per100 .mc-roster-history .panel-head{flex-wrap:wrap;gap:8px}
+.per100 .mc-roster-history-metrics{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin:12px 0}
+.per100 .mc-roster-history-metrics small{display:block;font-size:12px;color:#a6bdd4;margin-bottom:4px}
+.per100 .mc-roster-history-metrics b{font-size:23px;font-variant-numeric:tabular-nums}
+.per100 .mc-roster-sample{color:#bfcedf;font-size:14px;font-variant-numeric:tabular-nums;margin:10px 0}
+.per100 .mc-roster-history pre{white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%;font-size:11px}
+.per100 .mc-player-scenario>summary{font-size:15px;font-weight:750;cursor:pointer;padding:5px 0}
+.per100 .mc-players .mc-player-table{min-width:1300px}
+@media(max-width:1000px){.per100 .mc-roster-history-metrics{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:600px){.per100 .mc-roster-help{align-items:flex-start;flex-direction:column;gap:9px}.per100 .mc-roster-history{padding:11px}.per100 .mc-roster-history-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.per100 .mc-roster-history-metrics b{font-size:21px}}

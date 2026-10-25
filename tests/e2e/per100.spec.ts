@@ -596,7 +596,7 @@ test('local metrics: Players V4 exposes real ON OFF rates with quality',async({p
  expect(errors).toEqual([]);expect(failures).toEqual([]);
 });
 
-test('compact Players uses match Rotowire and a verified M2 minute scenario',async({page},info)=>{
+test('integrated Players uses match roster switches, real stints and a separate M2 forecast',async({page},info)=>{
  test.setTimeout(120000);const errors:string[]=[];const failures:string[]=[];const playerRequests:string[]=[];
  page.on('pageerror',e=>errors.push(e.message));
  page.on('response',r=>{if(r.url().includes('/api/backend/api/v2/')&&r.status()>=500)failures.push(r.url())});
@@ -605,6 +605,7 @@ test('compact Players uses match Rotowire and a verified M2 minute scenario',asy
  const loaded=page.waitForResponse(r=>r.url().includes('/nba/2027/0022600112/players?')&&r.status()===200);
  await page.getByRole('tab',{name:'Игроки',exact:true}).click();
  const root=page.getByTestId('players'),forecast=page.getByTestId('m2-scenario-forecast');
+ await page.getByTestId('player-m2-scenario').locator('summary').click();
  const response=await loaded;expect(response.status()).toBe(200);
  const api=await response.json();expect(api.data.m2_scenario.available).toBe(true);
  for(const key of ['home_pts','away_pts','total'])await expect(forecast).toContainText(api.data.m2_scenario.baseline[key].toFixed(1),{timeout:30000});
@@ -618,13 +619,13 @@ test('compact Players uses match Rotowire and a verified M2 minute scenario',asy
  }
  await expect(root).not.toContainText('Последний матч:');await expect(root).not.toContainText('A · N=');
  const before=await forecast.textContent(),requestsBefore=playerRequests.length;
- await page.getByRole('checkbox',{name:'Utah Jazz: Lauri Markkanen',exact:true}).uncheck();
+ await page.getByRole('switch',{name:'Utah Jazz: Lauri Markkanen',exact:true}).click();
  await expect(forecast).not.toHaveText(before!);await expect(page.getByTestId('m2-roster-home')).toContainText('240 / 240');
  expect(playerRequests).toHaveLength(requestsBefore);
- await page.getByRole('button',{name:'Вернуть состав M2',exact:true}).click();await expect(forecast).toHaveText(before!);
+ await page.getByRole('button',{name:'Вернуть состав из БД',exact:true}).click();await expect(forecast).toHaveText(before!);
  const box=await root.boundingBox();if(info.project.name==='chromium'&&page.viewportSize()!.width>=1400)expect(box!.width).toBeCloseTo(page.viewportSize()!.width-48,0);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
- await page.evaluate(()=>scrollTo(0,0));await page.screenshot({path:`${screenshots}/players-compact-m2-${info.project.name}.png`,fullPage:true});
+ await page.evaluate(()=>scrollTo(0,0));await page.screenshot({path:`reports/players-integrated-m2-${info.project.name}.png`,fullPage:true});
  expect(errors).toEqual([]);expect(failures).toEqual([]);
 });
 
@@ -762,5 +763,44 @@ test('local metrics: NBA Pace48 shared and H2H perspective',async({page},info)=>
  const past=h2h.locator('tr').filter({has:page.locator(`a[href$="/${game.game_id}"]`)});await expect(past).toContainText(`${game.points}:${game.opp_points}`);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  await page.screenshot({path:`${screenshots}/local-nba-pace48-${info.project.name}.png`,fullPage:true});
+ expect(errors).toEqual([]);expect(failures).toEqual([]);
+});
+
+
+test('Players real Lakers history excludes one or both players without summing OFF overlaps',async({page},info)=>{
+ test.setTimeout(180000);const errors:string[]=[];const failures:string[]=[];
+ page.on('pageerror',e=>errors.push(e.message));page.on('response',r=>{if(r.url().includes('/api/backend/api/v2/')&&r.status()>=500)failures.push(`${r.status()} ${r.url()}`)});
+ await page.goto('/games/nba/2027/0022600112?lang=ru');
+ const loaded=page.waitForResponse(r=>r.url().includes('/nba/2027/0022600112/players?')&&r.status()===200);
+ await page.getByRole('tab',{name:'Игроки',exact:true}).click();const api=await (await loaded).json();
+ const team=page.getByTestId('players-team-away');const history=team.getByTestId('roster-history');
+ const luka=page.getByRole('switch',{name:'Los Angeles Lakers: Luka Dončić',exact:true});
+ const reaves=page.getByRole('switch',{name:'Los Angeles Lakers: Austin Reaves',exact:true});
+ await expect(luka).toBeVisible({timeout:30000});await expect(reaves).toHaveAttribute('aria-checked','true');
+ await expect(team.getByRole('checkbox')).toHaveCount(0);
+ const players=api.data.teams.away.players;await expect(team.getByRole('switch')).toHaveCount(players.length);
+ const defaults=players.filter((p:any)=>/\bOUT\b/i.test([p.match_roster?.availability,p.match_roster?.injury_status,p.injury_status].join(' '))).map((p:any)=>p.player_id);
+ const expected=(ids:string[])=>{
+  const rows=api.data.teams.away.lineup_history.stints.filter((r:any)=>!r.players.some((id:string)=>ids.includes(id)));
+  const sum=(key:string)=>rows.length&&rows.every((r:any)=>r[key]!=null)?rows.reduce((n:number,r:any)=>n+r[key],0):null;
+  const pf=sum('points_for'),pa=sum('points_against'),off=sum('off_possessions'),def=sum('def_possessions');
+  return {rows,ortg:pf!=null&&off>0?100*pf/off:null,drtg:pa!=null&&def>0?100*pa/def:null,seconds:sum('seconds')};
+ };
+ for(const names of [['Luka Dončić'],['Austin Reaves'],['Luka Dončić','Austin Reaves']]){
+  await page.getByRole('button',{name:'Вернуть состав из БД',exact:true}).click();
+  const ids=names.map(n=>players.find((p:any)=>p.player_name===n).player_id);
+  for(const name of names)await page.getByRole('switch',{name:'Los Angeles Lakers: '+name,exact:true}).click();
+  const e=expected([...defaults,...ids]);
+  await expect(history.locator('.mc-roster-history-metrics b').nth(0)).toHaveText(e.ortg==null?'-':e.ortg.toFixed(1));
+  await expect(history.locator('.mc-roster-history-metrics b').nth(1)).toHaveText(e.drtg==null?'-':e.drtg.toFixed(1));
+  await expect(history.getByTestId('roster-history-sample')).toContainText(`Отрезки: ${e.rows.length}`);
+  if(names.length===2){
+   expect(e.seconds).toBe(406);expect(e.ortg).toBeCloseTo(73.333333);expect(e.drtg).toBeCloseTo(146.666667);
+   await expect(history.getByTestId('roster-history-sample')).toContainText('6:46');
+   await expect(history).toContainText('Малая выборка');
+  }
+ }
+ await team.scrollIntoViewIfNeeded();await page.screenshot({path:`reports/players-real-both-off-${info.project.name}.png`,fullPage:true});
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  expect(errors).toEqual([]);expect(failures).toEqual([]);
 });

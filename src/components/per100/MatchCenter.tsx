@@ -3,7 +3,7 @@ import {Fragment,useEffect,useState,type ReactNode} from 'react';
 import Link from 'next/link';
 import {asNumber} from '@/lib/matchUtils';
 import {formatNum} from '@/lib/api';
-import type {CenterBlock,ReadState,PrematchData,CenterProfile,TeamFormData,HistoryGame,MarketsData,MarketQuote,ModelsData,PlayersData,M2ScenarioSeed,CenterPlayer,ResultData,SignalData,HistoryPage,SavedModel,CenterRate,HistoricalSegment,HistoricalSegmentMetric,HistoricalSegmentsData} from '@/lib/per100/types';
+import type {CenterBlock,ReadState,PrematchData,CenterProfile,TeamFormData,HistoryGame,MarketsData,MarketQuote,ModelsData,PlayersData,M2ScenarioSeed,LineupHistory,CenterPlayer,ResultData,SignalData,HistoryPage,SavedModel,CenterRate,HistoricalSegment,HistoricalSegmentMetric,HistoricalSegmentsData} from '@/lib/per100/types';
 import {useLocale} from './Per100Shell';
 
 // Share in-flight reads across Strict Mode mounts, using the complete URL key.
@@ -24,12 +24,17 @@ function readJson(url:string):Promise<unknown>{
 }
 
 // A cancelled navigation cannot publish stale data into a different game or filter.
-export function useRead<T>(url:string|null):ReadState<T>{
+export function useRead<T>(url:string|null,refreshMs=0):ReadState<T>{
  const [data,setData]=useState<T|null>(null);const [error,setError]=useState('');
- useEffect(()=>{let active=true;setData(null);setError('');if(!url)return()=>{active=false};
-  readJson(url).then(v=>{if(active)setData(v as T)}).catch(e=>{if(active)setError(e.message)});
-  return()=>{active=false};
- },[url]);return {data,error};
+ useEffect(()=>{let active=true,busy=false;setData(null);setError('');if(!url)return()=>{active=false};
+  const load=()=>{if(busy||!active)return;busy=true;
+   readJson(url).then(v=>{if(active){setData(v as T);setError('')}}).catch(e=>{if(active)setError(e.message)}).finally(()=>{busy=false});
+  };
+  const refresh=()=>{if(document.visibilityState!=='hidden')load()};load();
+  const timer=refreshMs?setInterval(refresh,refreshMs):null;
+  if(refreshMs){window.addEventListener('focus',refresh);document.addEventListener('visibilitychange',refresh)}
+  return()=>{active=false;if(timer)clearInterval(timer);window.removeEventListener('focus',refresh);document.removeEventListener('visibilitychange',refresh)};
+ },[url,refreshMs]);return {data,error};
 }
 
 const value=(v:unknown,digits=1)=>formatNum(asNumber(v),digits);
@@ -410,20 +415,47 @@ export function calculateM2Scenario(seed:M2ScenarioSeed,excluded:string[]=[]){
  return {available:true,reason:null,teams,forecast};
 }
 
-function PlayersM2({seed}:{seed?:M2ScenarioSeed}){
- const {t}=useLocale();const [excluded,setExcluded]=useState<string[]>([]);
- const baseline=seed?calculateM2Scenario(seed):null;
+export function calculateLineupHistory(history:LineupHistory|undefined,excluded:string[]=[]){
+ const rows=(history?.stints||[]).filter(r=>!r.players.some(id=>excluded.includes(id)));
+ type Count='seconds'|'points_for'|'points_against'|'off_possessions'|'def_possessions';
+ // All values refer to the same selected stints. Unknown counts stay unknown.
+ const sum=(key:Count)=>rows.length&&rows.every(r=>r[key]!=null)?rows.reduce((n,r)=>n+r[key]!,0):null;
+ const seconds=sum('seconds'),pf=sum('points_for'),pa=sum('points_against'),off=sum('off_possessions'),def=sum('def_possessions');
+ const ortg=pf!=null&&off!=null&&off>0?100*pf/off:null;
+ const drtg=pa!=null&&def!=null&&def>0?100*pa/def:null;
+ const pace=seconds!=null&&seconds>0&&off!=null&&def!=null?(off+def)/2*60*(history?.regulation||40)/seconds:null;
+ return {seconds,points_for:pf,points_against:pa,off_possessions:off,def_possessions:def,ortg,drtg,
+  net:ortg!=null&&drtg!=null?ortg-drtg:null,pace,stints:rows.length,games:new Set(rows.map(r=>r.game_id)).size,
+  game_ids:[...new Set(rows.map(r=>r.game_id))],partial:Boolean(history?.excluded_games.length)||rows.some(r=>r.seconds==null||r.points_for==null||r.points_against==null||r.off_possessions==null||r.def_possessions==null)};
+}
+
+function PlayersM2({seed,excluded}:{seed?:M2ScenarioSeed;excluded:string[]}){
+ const {t}=useLocale();const baseline=seed?calculateM2Scenario(seed):null;
  const parity=Boolean(baseline?.available&&baseline.forecast&&seed&&Object.entries(baseline.forecast).every(([k,v])=>seed.baseline[k]!=null&&Math.abs(v-seed.baseline[k]!)<=.055)&&(['home','away'] as const).every(side=>Math.abs(baseline.teams[side].ortg-seed.baseline[side+'_off']!)<=.055&&Math.abs(baseline.teams[side].drtg-seed.baseline[side+'_def']!)<=.055));
  const result=seed&&parity?calculateM2Scenario(seed,excluded):null;
- return <section className="panel mc-player-scenario" data-testid="player-m2-scenario"><div className="panel-head"><h3>{t('Конструктор состава · M2','Roster scenario · M2')}</h3><button className="btn" disabled={!excluded.length} onClick={()=>setExcluded([])}>{t('Вернуть состав M2','Reset M2 roster')}</button></div>
-  {!seed?.available||!parity?<p className="small">{t('Для конструктора нужны полные сохранённые входы M2 и совпадение базового расчёта.','The constructor needs complete saved M2 inputs and a matching baseline.')}<span title={seed?.reason||'BASELINE_PARITY_FAILED'}> ⓘ</span></p>:<>
-   <p className="small">{t('Снимите отметку с игрока: минуты перераспределятся внутри команды. Базовый состав проверен по сохранённому M2.','Uncheck a player to redistribute minutes within that team. The baseline matches saved M2.')}</p>
-   {result&&!result.available&&<p role="status">{t('Для расчёта оставьте минимум пять игроков в каждой команде.','Keep at least five players on each team to calculate.')}</p>}
-   <div className="mc-player-scenario-teams">{(['home','away'] as const).map(side=>{const team=seed.teams[side],r=result?.teams[side];return <div key={side} data-testid={`m2-roster-${side}`}><h4>{team.team_name}</h4><div className="mc-player-scenario-metrics">{[['ORtg',r?.ortg],['DRtg',r?.drtg],['Net',r?.net],[team.regulation===48?'Pace48':'Pace40',r?.pace]].map(([label,n])=><div key={label}><small>{label}</small><b>{value(n as number|undefined)}</b></div>)}</div><p className="small">{t('Прогноз минут','Projected minutes')}: {value(r?.minutes,0)} / {team.regulation*5}</p><div className="mc-player-roster-options">{team.players.map(p=><label key={p.player_id} className={excluded.includes(p.player_id)?'excluded':''}><input type="checkbox" aria-label={`${team.team_name}: ${p.name}`} checked={!excluded.includes(p.player_id)} onChange={()=>setExcluded(old=>old.includes(p.player_id)?old.filter(id=>id!==p.player_id):[...old,p.player_id])}/><span>{p.name}</span><b>{excluded.includes(p.player_id)?'0.0':value(r?.by_player[p.player_id])}</b></label>)}</div></div>})}</div>
-   <div className="mc-player-scenario-score" data-testid="m2-scenario-forecast">{[[seed.teams.home.team_name,result?.forecast?.home_pts],[seed.teams.away.team_name,result?.forecast?.away_pts],[t('Тотал','Total'),result?.forecast?.total],[t('Разница · хозяева','Home margin'),result?.forecast?.spread]].map(([label,n])=><span key={label}><small>{label}</small><b>{value(n as number|undefined)}</b></span>)}</div>
-   <details className="mc-source-details"><summary>{t('Метод и источник','Method and source')}</summary><p>{t('Минуты ограничены длительностью матча и суммой пяти игровых мест: 240 для NBA, 200 для остальных лиг. Используются сохранённые M2 рейтинги игроков, приоры минут и precision; роли и приоры заморожены. Usage, смена ролей, новый PBP и полный ALL1 не пересчитываются. Это локальный сценарий, он не заменяет опубликованный прогноз.','Minutes are capped by regulation and five player slots: 240 for NBA, 200 for other leagues. Saved M2 player rates, minute priors and precision are used; roles and priors stay fixed. Usage, role changes, new PBP and full ALL1 are not recalculated. This local scenario does not replace the published forecast.')}</p><p>{seed.source} · {seed.generated_at} · {seed.fingerprint}</p></details>
+ return <details className="panel mc-player-scenario mc-source-details" data-testid="player-m2-scenario"><summary>{t('Отдельный прогноз · M2 · перераспределение минут','Separate forecast · M2 · redistributed minutes')}</summary>
+  <p className="small">{t('Это модельный сценарий, а не результат исторических отрезков выше. Рейтинги ON и роли оставшихся игроков фиксированы; минуты перераспределяются. Учитываются только игроки сохранённой ротации M2. Обновление заявки не запускает полный ALL1.','This is a model scenario, separate from the historical stints above. Remaining player ON rates and roles stay fixed; minutes are redistributed. Only players in the saved M2 rotation are used. A roster refresh does not run full ALL1.')}</p>
+  {!seed?.available||!parity?<p>{t('Полные сохранённые входы M2 недоступны.','Complete saved M2 inputs are unavailable.')}</p>:!result?.available?<p role="status">{t('Для M2 нужны минимум пять игроков в каждой команде.','M2 needs at least five players per team.')}</p>:<>
+   <div className="mc-player-scenario-teams">{(['home','away'] as const).map(side=>{const team=seed.teams[side],r=result.teams[side];return <div key={side} data-testid={`m2-roster-${side}`}><h4>{team.team_name}</h4><div className="mc-player-scenario-metrics">{[['ORtg',r.ortg],['DRtg',r.drtg],['Net',r.net],[team.regulation===48?'Pace48':'Pace40',r.pace]].map(([label,n])=><div key={label}><small>{label}</small><b>{value(n)}</b></div>)}</div><p className="small">{t('Прогноз минут','Projected minutes')}: {value(r.minutes,0)} / {team.regulation*5}</p></div>})}</div>
+   <div className="mc-player-scenario-score" data-testid="m2-scenario-forecast">{[[seed.teams.home.team_name,result.forecast?.home_pts],[seed.teams.away.team_name,result.forecast?.away_pts],[t('Тотал','Total'),result.forecast?.total],[t('Разница · хозяева','Home margin'),result.forecast?.spread]].map(([label,n])=><span key={label}><small>{label}</small><b>{value(n)}</b></span>)}</div>
+   <p className="small">{t('Сохранённый расчёт','Saved calculation')}: {date(seed.generated_at)}</p>
   </>}
- </section>;
+ </details>;
+}
+
+function HistoricalRoster({team,excluded}:{team:PlayersData['teams'][string];excluded:string[]}){
+ const {t}=useLocale();const h=team.lineup_history,r=calculateLineupHistory(h,excluded);
+ const names=team.players.filter(p=>excluded.includes(p.player_id)).map(p=>p.player_name);
+ return <div className="mc-roster-history" data-testid="roster-history">
+  <div className="panel-head"><h4>{t('Как команда играла при этих условиях','How the team played under these conditions')}</h4><span className="tag">{h?.season||'—'} · {h?.window==='season'?'Season':h?.window==='last5'?'L5':'L10'} · {h?.side==='all'?'Overall':h?.side==='home'?'Home':'Away'}</span></div>
+  <p className="small">{names.length?`${t('Без','Without')} ${names.join(', ')}`:t('Все сыгранные пятёрки','All played lineups')}. {t('История до матча; это не прогноз. ON разрешает участие, OFF исключает игрока из каждого выбранного отрезка.','History before this game; this is not a forecast. ON allows participation; OFF excludes a player from every selected stint.')}</p>
+  {!r.stints?<p role="status">{h?.stints.length?t('При этих условиях сыгранных отрезков нет.','No played stints match these conditions.'):t('В выбранной истории нет доступных отрезков пятёрок.','No lineup stints are available in the selected history.')}</p>:<>
+   <div className="mc-roster-history-metrics">{[['ORtg',r.ortg],['DRtg',r.drtg],['Net',r.net],[h?.regulation===48?'Pace48':'Pace40',r.pace],['PF / PA',`${value(r.points_for,0)} / ${value(r.points_against,0)}`],['OFF / DEF poss',`${value(r.off_possessions,0)} / ${value(r.def_possessions,0)}`]].map(([label,n])=><div key={label}><small>{label}</small><b>{typeof n==='string'?n:value(n)}</b></div>)}</div>
+   <p className="mc-roster-sample" data-testid="roster-history-sample">{t('Матчи','Games')}: {r.games} · {t('Отрезки','Stints')}: {r.stints} · {t('Время','Time')}: {r.seconds==null?'—':`${Math.floor(r.seconds/60)}:${String(r.seconds%60).padStart(2,'0')}`} · {t('Владения OFF / DEF','OFF / DEF possessions')}: {value(r.off_possessions,0)} / {value(r.def_possessions,0)}</p>
+   {(r.games<5||(r.off_possessions??0)<100||(r.def_possessions??0)<100)&&<p className="small">{t('Малая выборка: описывает только эти отрезки и не переносится на полный будущий матч.','Small sample: these results describe only these stints, not a full future game.')}</p>}
+  </>}
+  <details className="mc-source-details"><summary>{t('Выборка и источник','Sample and source')}</summary><p>{h?.basis||'NO_LINEUP_HISTORY'} · {t('Матчи команды в выбранном окне','Team games in this window')}: {h?.game_ids.join(', ')||'—'}</p><p>{t('Использованные матчи','Used games')}: {r.game_ids.join(', ')||'—'}</p>{r.partial&&<p>{t('Часть источника отсутствует. NULL остаётся неизвестным.','Some source data is missing. NULL stays unknown.')}</p>}<pre>{JSON.stringify({excluded_games:h?.excluded_games,quality:[...new Set((h?.stints||[]).filter(x=>!x.players.some(id=>excluded.includes(id))).map(x=>JSON.stringify({quality:x.quality,metrics:x.metric_quality,reasons:x.reason_codes})))]},null,2)}</pre></details>
+ </div>;
 }
 
 function PlayerMatchStatus({player:p}:{player:CenterPlayer}){
@@ -433,20 +465,32 @@ function PlayerMatchStatus({player:p}:{player:CenterPlayer}){
  return <div className="mc-player-status" title={[m?.source,p.injury,m?.injury].filter(Boolean).join(' · ')}>{m?.starter&&<span className="tag green">{m.lineup_type==='confirmed'?t('Старт · RW','Starter · RW'):t('Старт · ожид.','Expected starter')}</span>}{availability&&<span className={`tag ${availability==='OUT'?'red':availability==='AVAILABLE'?'green':'gold'}`}>{availability}</span>}{!m?.starter&&!availability?(m?<span className="tag" title={t('Предварительная ротация; участие не подтверждено','Expected rotation; participation is unconfirmed')}>{t('Ротация','Rotation')}</span>:'—'):null}</div>;
 }
 
-export function PlayersSection({base,window,side,finished}:{base:string;window:string;side:string;finished:boolean}){
- const {t}=useLocale();const read=useRead<CenterBlock<PlayersData>>(`${base}/players?window=${window}&side=${side}`);const [actual,setActual]=useState(finished);
- return <section className="section mc-players" data-testid="players"><div className="section-head"><h2>{t('Игроки','Players')}</h2>{finished&&<div className="pillbar"><button aria-pressed={!actual} className={!actual?'active':''} onClick={()=>setActual(false)}>Pregame AS-OF</button><button aria-pressed={actual} className={actual?'active':''} onClick={()=>setActual(true)}>{t('Матч','Game Boxscore')}</button></div>}</div><Load read={read}>{block=>!block.available?<div className="panel"><SourceReason reason={block.reason}/></div>:<>
-  <PlayersM2 key={base+':'+block.data.m2_scenario?.fingerprint} seed={block.data.m2_scenario}/>
-  {Object.entries(block.data.teams).map(([s,team])=>{
-   const showActual=actual&&team.game_players.length>0;const players=team.players.filter(p=>p.gp>0);
+const rosterOut=(p:CenterPlayer)=>/\bOUT\b/i.test(p.match_roster?[p.match_roster.availability,p.match_roster.injury_status].filter(Boolean).join(' '):p.injury_status||'');
+function PlayersTables({data,window,side,actual}:{data:PlayersData;window:string;side:string;actual:boolean}){
+ const {t}=useLocale();const [overrides,setOverrides]=useState<Record<string,boolean>>({});
+ const excludedBySide=Object.fromEntries(Object.entries(data.teams).map(([side,team])=>[side,team.players.filter(p=>overrides[side+':'+p.player_id]===false||(overrides[side+':'+p.player_id]===undefined&&rosterOut(p))).map(p=>p.player_id)]));
+ const toggle=(p:CenterPlayer,side:string)=>setOverrides(old=>({...old,[side+':'+p.player_id]:excludedBySide[side].includes(p.player_id)}));
+ const control=(p:CenterPlayer,team:string,side:string)=><button type="button" role="switch" aria-checked={!excludedBySide[side].includes(p.player_id)} aria-label={`${team}: ${p.player_name}`} className="mc-roster-switch" title={t('ON: доступен в сценарии. OFF: выбрать только отрезки без игрока.','ON: available in this scenario. OFF: select only stints without this player.')} onClick={()=>toggle(p,side)}><span/>{excludedBySide[side].includes(p.player_id)?'OFF':'ON'}</button>;
+ return <>
+  {!actual&&<div className="mc-roster-help"><p>{t('Сценарий заявки: переключайте игроков прямо в таблице. Подтверждённый OUT выключен по умолчанию; стартеры стоят первыми.','Roster scenario: switch players directly in the table. An explicit OUT is off by default; starters appear first.')}</p><button className="btn" onClick={()=>setOverrides({})}>{t('Вернуть состав из БД','Reset to database roster')}</button></div>}
+  {Object.entries(data.teams).map(([s,team])=>{
+   const showActual=actual&&team.game_players.length>0;const excluded=excludedBySide[s];
+   const players=team.players.filter(p=>p.gp>0).slice().sort((a,b)=>Number(Boolean(b.match_roster?.starter))-Number(Boolean(a.match_roster?.starter))||((b.stats.minutes??0)-(a.stats.minutes??0)));
    return <div className="panel section" key={s} data-testid={`players-team-${s}`}><div className="panel-head"><h3>{team.team_name}</h3><span className="tag">{showActual?t('Матч','Game Boxscore'):`${window==='season'?'Season':window==='last5'?'L5':'L10'} · ${side==='all'?'Overall':side==='home'?'Home':'Away'}`}</span></div>
     {!showActual&&team.lineup&&<p className="mc-player-lineup">Rotowire · {team.lineup.lineup_type==='confirmed'?t('Старт подтверждён источником','Starters confirmed by source'):t('Ожидаемый состав','Expected lineup')} · OUT {team.lineup.out_count} · GTD {team.lineup.gtd_count} · {t('Обновлено','Updated')} {date(team.lineup.updated_at)}</p>}
+    {!showActual&&<HistoricalRoster team={team} excluded={excluded}/>}
     {actual&&!team.game_players.length&&<p className="small">{t('Boxscore этого матча не сохранён. Показаны предматчевые показатели.','This game has no saved boxscore. Showing pregame statistics.')}</p>}
-    <div className="mc-table-scroll"><table className="per100-match-table mc-player-table"><thead><tr>{['Player','Status','GP','MIN','PTS','2PM/A','3PM/A','REB','AST','TOV',...(!showActual?['ON s','OFF s','ON ORtg / DRtg','OFF ORtg / DRtg','Net ON / OFF','Δ']:[])].map(x=><th key={x}>{x}</th>)}</tr></thead><tbody>{showActual?team.game_players.map(p=><tr key={p.player_id}><td title={`#${p.player_id}`}>{p.player_name}</td><td>{p.starter===true?t('Старт','Starter'):p.starter===false?t('Скамейка','Bench'):'—'}</td><td>1</td><td>{value(p.minutes)}</td><td>{value(p.points)}</td><td>{value(p.two_pm)}/{value(p.two_pa)}</td><td>{value(p.three_pm)}/{value(p.three_pa)}</td><td>{value(p.reb)}</td><td>{value(p.ast)}</td><td>{value(p.tov)}</td></tr>):players.map(p=><tr key={p.player_id}><td title={`#${p.player_id}${p.position?' · '+p.position:''}`}>{p.player_name}</td><td><PlayerMatchStatus player={p}/></td><td>{p.gp}</td><td>{value(p.stats.minutes)}</td><td>{value(p.stats.points)}</td><td>{value(p.stats.two_pm)}/{value(p.stats.two_pa)}</td><td>{value(p.stats.three_pm)}/{value(p.stats.three_pa)}</td><td>{value(p.stats.reb)}</td><td>{value(p.stats.ast)}</td><td>{value(p.stats.tov)}</td><td title={t('Суммарные секунды ON в выбранной предматчевой выборке','Total ON seconds in the selected pregame sample')}>{value(p.onoff?.on.seconds_on,0)}</td><td title={t('Суммарные секунды OFF в выбранной предматчевой выборке','Total OFF seconds in the selected pregame sample')}>{value(p.onoff?.off.seconds_off,0)}</td>{(['on','off'] as const).map(state=><td key={state}><PlayerRate n={p.onoff?.[state].ortg} rate={p.onoff?.[state].paired_rates?.ortg}/> / <PlayerRate n={p.onoff?.[state].drtg} rate={p.onoff?.[state].paired_rates?.drtg}/></td>)}<td><PlayerRate n={p.onoff?.on.net_rtg} rate={p.onoff?.on.paired_rates?.net_rtg}/> / <PlayerRate n={p.onoff?.off.net_rtg} rate={p.onoff?.off.paired_rates?.net_rtg}/></td><td><PlayerRate n={p.onoff?.net_onoff} rate={p.onoff?.net_onoff_sample}/></td></tr>)}</tbody></table></div>
+    <div className="mc-table-scroll"><table className="per100-match-table mc-player-table"><thead><tr>{['Player',...(!showActual?[t('В заявке','In roster')]:[]),'Status','GP','MIN','PTS','2PM/A','3PM/A','REB','AST','TOV',...(!showActual?['ON s','OFF s','ON ORtg / DRtg','OFF ORtg / DRtg','Net ON / OFF','Δ']:[])].map(x=><th key={x}>{x}</th>)}</tr></thead><tbody>{showActual?team.game_players.slice().sort((a,b)=>Number(Boolean(b.starter))-Number(Boolean(a.starter))).map(p=><tr key={p.player_id}><td title={`#${p.player_id}`}>{p.player_name}</td><td>{p.starter===true?t('Старт','Starter'):p.starter===false?t('Скамейка','Bench'):'—'}</td><td>1</td><td>{value(p.minutes)}</td><td>{value(p.points)}</td><td>{value(p.two_pm)}/{value(p.two_pa)}</td><td>{value(p.three_pm)}/{value(p.three_pa)}</td><td>{value(p.reb)}</td><td>{value(p.ast)}</td><td>{value(p.tov)}</td></tr>):players.map(p=><tr key={p.player_id} className={excluded.includes(p.player_id)?'mc-roster-excluded':''}><td title={`#${p.player_id}${p.position?' · '+p.position:''}`}>{p.player_name}</td><td>{control(p,team.team_name,s)}</td><td><PlayerMatchStatus player={p}/></td><td>{p.gp}</td><td>{value(p.stats.minutes)}</td><td>{value(p.stats.points)}</td><td>{value(p.stats.two_pm)}/{value(p.stats.two_pa)}</td><td>{value(p.stats.three_pm)}/{value(p.stats.three_pa)}</td><td>{value(p.stats.reb)}</td><td>{value(p.stats.ast)}</td><td>{value(p.stats.tov)}</td><td title={t('Суммарные секунды ON в выбранной предматчевой выборке','Total ON seconds in the selected pregame sample')}>{value(p.onoff?.on.seconds_on,0)}</td><td title={t('Суммарные секунды OFF в выбранной предматчевой выборке','Total OFF seconds in the selected pregame sample')}>{value(p.onoff?.off.seconds_off,0)}</td>{(['on','off'] as const).map(state=><td key={state}><PlayerRate n={p.onoff?.[state].ortg} rate={p.onoff?.[state].paired_rates?.ortg}/> / <PlayerRate n={p.onoff?.[state].drtg} rate={p.onoff?.[state].paired_rates?.drtg}/></td>)}<td><PlayerRate n={p.onoff?.on.net_rtg} rate={p.onoff?.on.paired_rates?.net_rtg}/> / <PlayerRate n={p.onoff?.off.net_rtg} rate={p.onoff?.off.paired_rates?.net_rtg}/></td><td><PlayerRate n={p.onoff?.net_onoff} rate={p.onoff?.net_onoff_sample}/></td></tr>)}</tbody></table></div>
     {!showActual&&!players.length&&<p className="empty">{t('В этой выборке нет сыгранных матчей игроков.','No played player games in this sample.')}</p>}
    </div>;
   })}
- </>}</Load></section>;
+  {!actual&&<PlayersM2 seed={data.m2_scenario} excluded={Object.entries(excludedBySide).flatMap(([s,ids])=>ids.filter(id=>data.m2_scenario?.teams[s]?.players.some(p=>p.player_id===id)))}/>}
+ </>;
+}
+
+export function PlayersSection({base,window,side,finished}:{base:string;window:string;side:string;finished:boolean}){
+ const {t}=useLocale();const read=useRead<CenterBlock<PlayersData>>(`${base}/players?window=${window}&side=${side}`,finished?0:30000);const [actual,setActual]=useState(finished);
+ return <section className="section mc-players" data-testid="players"><div className="section-head"><h2>{t('Игроки','Players')}</h2>{!finished&&<span className="small">{t('Состав из БД · обновление каждые 30 с','Database roster · refresh every 30 s')}</span>}{finished&&<div className="pillbar"><button aria-pressed={!actual} className={!actual?'active':''} onClick={()=>setActual(false)}>Pregame AS-OF</button><button aria-pressed={actual} className={actual?'active':''} onClick={()=>setActual(true)}>{t('Матч','Game Boxscore')}</button></div>}</div><Load read={read}>{block=>!block.available?<div className="panel"><SourceReason reason={block.reason}/></div>:<PlayersTables key={base+':'+window+':'+side+':'+JSON.stringify(Object.values(block.data.teams).flatMap(team=>team.players.map(p=>[p.player_id,p.match_roster?.starter,p.match_roster?.availability,p.match_roster?.injury_status,p.injury_status])))+':'+block.data.m2_scenario?.fingerprint} data={block.data} window={window} side={side} actual={actual}/>}</Load></section>;
 }
 
 export function ResultSection({base,children}:{base:string;children?:ReactNode}){
