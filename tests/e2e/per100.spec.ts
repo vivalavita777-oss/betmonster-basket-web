@@ -976,13 +976,13 @@ test('roster review mockup uses real stints, separated models and readable segme
  await page.screenshot({path:`reports/match-header-v4-tooltip-${info.project.name}.png`,fullPage:false});
  await page.keyboard.press('Escape');await expect(page.getByRole('tooltip')).not.toBeVisible();
  await page.getByRole('button',{name:'M2',exact:true}).click();
- await page.getByRole('button',{name:'Модели',exact:true}).click();await expect(page.locator('#model-result .model-score')).toBeVisible();
+ await page.getByRole('button',{name:'Линия БК',exact:true}).click();await page.locator('.market-m2-details summary').click();await expect(page.locator('#model-result .model-score')).toBeVisible();
  for(const [index,key] of ['home','away','total'].entries())await expect(page.locator(`#match-forecast-result [data-result="${key}"]`)).toHaveText(await page.locator('#model-result .model-score b').nth(index).innerText());
  await page.getByRole('button',{name:'Расчёт по составу',exact:true}).click();await assertHeader();
  await page.getByRole('button',{name:'Состав и сценарий',exact:true}).click();
  await page.screenshot({path:`reports/match-header-v4-${info.project.name}.png`,fullPage:false});
- await expect(page.locator('#roster-heading')).toContainText('Ростер: Подтверждён');
- await expect(page.locator('#roster-heading')).toContainText('Изменён вручную');
+ await expect(page.locator('#roster-state-home')).toContainText('Ростер: Подтверждён');await expect(page.locator('#roster-state-away')).toContainText('Ростер: Подтверждён');
+ await expect(page.locator('#roster-heading')).toContainText('изменён вручную');
  await page.getByRole('button',{name:'M4',exact:true}).click();
  await expect(page.locator('#match-forecast-result')).toContainText('полный перерасчёт M4 пока не подключён');
  await expect(page.locator('#match-forecast-result [data-result="home"]')).toHaveCount(0);
@@ -1020,10 +1020,10 @@ test('roster review mockup uses real stints, separated models and readable segme
  expect(directions.away.teamSide).toBe('away');expect(directions.away.edge).toBe(6);
  expect(directions.home.teamSide).toBe('home');expect(directions.home.edge).toBe(6);
  const statuses=await page.evaluate(()=>(window as any).eval(`(()=>{const saved=structuredClone(ROSTER_SOURCE);
-  ROSTER_SOURCE.home.lineup_type='expected';ROSTER_SOURCE.away.lineup_type='expected';const expected=rosterStatus();
-  ROSTER_SOURCE.home.lineup_type='confirmed';ROSTER_SOURCE.away.lineup_type='confirmed';const confirmed=rosterStatus();
-  ROSTER_SOURCE.home=null;const unknown=rosterStatus();Object.assign(ROSTER_SOURCE,saved);return {expected,confirmed,unknown}})()`));
- expect(statuses.expected.label).toBe('Предварительный');expect(statuses.confirmed.label).toBe('Подтверждён');expect(statuses.unknown.label).toBe('Неизвестен');
+  ROSTER_SOURCE.home.lineup_type='expected';ROSTER_SOURCE.away.lineup_type='expected';const expected=rosterStatus('home');
+  ROSTER_SOURCE.home.lineup_type='confirmed';ROSTER_SOURCE.away.lineup_type='confirmed';const confirmed=rosterStatus('away');
+  ROSTER_SOURCE.home=null;const unknown=rosterStatus('home');Object.assign(ROSTER_SOURCE,saved);return {expected,confirmed,unknown}})()`));
+ expect(statuses.expected.label).toBe('Не подтверждён');expect(statuses.confirmed.label).toBe('Подтверждён');expect(statuses.unknown.label).toBe('Не подтверждён');
  await page.getByRole('button',{name:'Линия БК',exact:true}).click();await expect(page.locator('#market-body')).toContainText('235.5');
  await page.getByRole('button',{name:'Отрезки',exact:true}).click();
  await expect(page.locator('#segment-filters .filter-row')).toHaveCount(3);
@@ -1050,12 +1050,12 @@ test('roster review mockup uses real stints, separated models and readable segme
  }
  await page.getByRole('button',{name:'Q2',exact:true}).click();
  const names=await page.locator('.segment-table tbody tr td:first-child').allTextContents();expect(names.every(n=>n.startsWith('Q2'))).toBe(true);
- await page.locator('.segment-table tbody tr').last().locator('td').nth(2).click();expect(await page.getByLabel('Интервал').inputValue()).toContain('Q2');
+ await page.locator('.segment-table tbody tr').last().locator('td').nth(2).click();await expect(page.locator('#segment-intervals button.active')).toContainText('Q2');
  await page.getByRole('button',{name:'Состав и сценарий',exact:true}).click();
  for(const toggle of await page.locator('#teams .team-panel').first().getByRole('switch').all())if(await toggle.getAttribute('aria-checked')==='true')await toggle.click();
  await expect(page.locator('#match-forecast-result')).toContainText('недостаточно полных данных');
  await expect(page.locator('#match-forecast-result [data-result="home"]')).toHaveCount(0);
- await expect(page.locator('#roster-heading')).toContainText('Подтверждён');
+ await expect(page.locator('#roster-state-home')).toContainText('Подтверждён');
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);expect(errors).toEqual([]);
 });
 
@@ -1072,23 +1072,28 @@ test('review v5 integrates form, personal segments and league directories withou
  for(const team of ['home','away'])for(const window of ['Season','L5','L10'])for(const venue of ['Overall','Home','Away']){
   const card=page.locator('#form-team-'+team);await card.locator('.form-filter').getByRole('button',{name:window,exact:true}).click();await card.locator('.form-filter').getByRole('button',{name:venue,exact:true}).click();
   const expected=await page.evaluate(({team,win,venue})=>(window as any).eval(`V5.profiles['${win}|${venue}']['${team}'].overview`),{team,win:window==='Season'?'season':window==='L5'?'last5':'last10',venue:venue==='Overall'?'all':venue.toLowerCase()});
-  for(const [i,key] of ['ortg','drtg','net_rtg','pace48_shared'].entries())await expect(card.locator('.form-rates b').nth(i)).toHaveText(typeof expected[key]==='number'?expected[key].toFixed(1):'—');
+  for(const [i,value] of [expected.pts,expected.opp_pts,typeof expected.pts==='number'&&typeof expected.opp_pts==='number'?expected.pts+expected.opp_pts:null].entries())await expect(card.locator('.form-rates b').nth(i)).toHaveText(typeof value==='number'?value.toFixed(1):'—');
+  await expect(card.locator('.deviation')).toHaveCount(4);await expect(card.locator('.form-rates')).not.toContainText('ORtg');
   if(team==='home')expect(await away.locator('.form-rates').innerText()).toBe(initialAway);
  }
  await home.locator('.form-filter').getByRole('button',{name:'Season',exact:true}).click();await home.locator('.form-filter').getByRole('button',{name:'Overall',exact:true}).click();
- await home.getByRole('button',{name:'Половины',exact:true}).click();await expect(home.locator('.mean-table tbody tr')).toHaveCount(2);
- await home.getByRole('button',{name:'Четверти',exact:true}).click();await expect(home.locator('.mean-table tbody tr')).toHaveCount(4);
+ await home.getByRole('button',{name:'Четверти и половины',exact:true}).click();await expect(home.locator('.mean-table tbody tr')).toHaveCount(6);
+ await expect(home.locator('.mean-table tbody tr td:first-child')).toHaveText(['Q1','Q2','H1','Q3','Q4','H2']);
+ await expect(home.locator('.mean-table thead tr').last().locator('th')).toHaveText(['Avg','min','max','Avg','min','max','Avg','min','max']);
  const quarter=await page.evaluate(()=>(window as any).eval('V5.form.teams.home.history.map(g=>g.quarters["1"])'));
  await expect(home.locator('.mean-table tbody tr').first().locator('td').nth(1)).toHaveText((quarter.reduce((a:number,b:number)=>a+b,0)/quarter.length).toFixed(1));
- await page.locator('#form').screenshot({path:`reports/mockup-v5-form-${info.project.name}.png`});
- await page.getByRole('button',{name:'Последние матчи',exact:true}).click();await expect(page.locator('#form [data-history-game]')).toHaveCount(2);
- await page.getByRole('button',{name:/Показать ещё/}).click();await expect(page.locator('#form [data-history-game]')).toHaveCount(12);
- await expect(page.locator('#form .season-divider')).toContainText(['Сезон 2027','Сезон 2026']);
+ await page.locator('#form').screenshot({path:`reports/mockup-v6-form-${info.project.name}.png`});
+ await away.locator('.form-filter').getByRole('button',{name:'Overall',exact:true}).click();
+ await page.getByRole('button',{name:'Последние матчи',exact:true}).click();await expect(page.locator('#recent-home [data-history-game]')).toHaveCount(2);await expect(page.locator('#recent-away [data-history-game]')).toHaveCount(2);
+ await page.locator('#recent-home').getByRole('button',{name:/Показать ещё/}).click();await expect(page.locator('#recent-home [data-history-game]')).toHaveCount(12);await expect(page.locator('#recent-away [data-history-game]')).toHaveCount(2);
+ await expect(page.locator('#recent-home .season-divider')).toContainText(['Сезон 2027','Сезон 2026']);
+ await expect(page.locator('#recent-home .history-table thead')).toContainText('Fouls');await expect(page.locator('#recent-away .history-table thead')).toContainText('Q4');
+ await page.locator('#recent-home').getByRole('button',{name:'Home',exact:true}).click();await expect(page.locator('#recent-away [data-history-game]')).toHaveCount(2);await expect(page.locator('#recent-away button[data-value=all]')).toHaveClass('active');
  await page.getByRole('button',{name:'H2H',exact:true}).click();await expect(page.locator('#form [data-history-game]')).toHaveCount(10);
  expect(await page.locator('#form [data-history-game]').evaluateAll(rows=>rows.some(r=>r.getAttribute('data-history-game')?.endsWith(':0022600118')))).toBe(false);
- await page.getByRole('group',{name:'Перспектива H2H',exact:true}).getByRole('button',{name:'Memphis Grizzlies',exact:true}).click();
- await page.getByRole('button',{name:'Четверти и статистика',exact:true}).click();await expect(page.locator('#form .history-table')).toContainText('2PM/A');
- await page.locator('#form').screenshot({path:`reports/mockup-v5-h2h-${info.project.name}.png`});
+ await expect(page.getByRole('group',{name:'Перспектива H2H',exact:true})).toHaveCount(0);
+ await expect(page.locator('#form .history-table')).toContainText('Fouls');await expect(page.locator('#form')).toContainText('относительно Sacramento Kings');await expect(page.locator('[data-history-details]')).toHaveCount(0);
+ await page.locator('#form').screenshot({path:`reports/mockup-v6-h2h-${info.project.name}.png`});
  await page.getByRole('button',{name:'Отрезки',exact:true}).click();await page.getByRole('group',{name:'Тип отрезков',exact:true}).getByRole('button',{name:'Игроки',exact:true}).click();
  for(const team of ['Sacramento Kings','Memphis Grizzlies'])for(const window of ['Season','L5','L10'])for(const venue of ['Overall','Home','Away'])for(const width of ['Четверть','5:00','6:00']){
   await page.getByRole('group',{name:'Команда игрока',exact:true}).getByRole('button',{name:team,exact:true}).click();
@@ -1124,4 +1129,42 @@ test('review v5 integrates form, personal segments and league directories withou
  await page.locator('[data-preview-game="nba:2027:0022600118"]').getByRole('button',{name:'Открыть согласованную карточку →',exact:true}).click();
  expect(await page.locator('#match-forecast-result').innerText()).toBe(header);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);expect(errors).toEqual([]);expect(http).toEqual([]);
+});
+
+
+test('review v6 separates team roster states, selector colors and covers every saved quote with matching models',async({page},info)=>{
+ const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
+ if(info.project.name==='chromium')await page.setViewportSize({width:1760,height:1100});
+ await page.goto('file:///'+process.cwd().replaceAll('\\','/')+'/docs/per100/match-center-roster-review.html');
+ const activeColor=async(selector:string)=>page.locator(selector).evaluate(el=>getComputedStyle(el).backgroundColor);
+ expect(await activeColor('nav.tabs button.active')).not.toBe(await activeColor('.mode-bar button.active'));
+ const savedStatus=await page.evaluate(()=>(window as any).eval(`(()=>{const saved=ROSTER_SOURCE.home.lineup_type;ROSTER_SOURCE.home.lineup_type='expected';renderRosterStatus();return saved})()`));
+ await expect(page.locator('#roster-state-home')).toContainText('Не подтверждён');await expect(page.locator('#roster-state-away')).toContainText('Подтверждён');
+ const colors=await page.locator('.roster-state').evaluateAll(els=>els.map(el=>({bg:getComputedStyle(el).backgroundColor,text:getComputedStyle(el).color})));
+ expect(colors[0].bg).not.toBe(colors[1].bg);expect(colors.every(c=>c.text==='rgb(255, 255, 255)')).toBe(true);
+ await page.evaluate(saved=>(window as any).eval(`ROSTER_SOURCE.home.lineup_type=${JSON.stringify(saved)};renderRosterStatus()`),savedStatus);
+ await page.screenshot({path:`reports/mockup-v6-roster-${info.project.name}.png`,fullPage:false});
+ await page.getByRole('button',{name:'Линия БК',exact:true}).click();
+ const actual=await page.locator('[data-quote-index]').evaluateAll(els=>els.map(e=>Number(e.getAttribute('data-quote-index'))).sort((a,b)=>a-b));
+ const expected=await page.evaluate(()=>(window as any).eval(`MARKETS.data.rows.map((q,i)=>({q,i})).filter(({q})=>Number.isFinite(q.odds)&&q.odds>1).map(({i})=>i)`));
+ expect(actual).toEqual(expected);expect(new Set(actual).size).toBe(actual.length);
+ await expect(page.locator('nav.tabs [data-tab=models]')).toHaveCount(0);
+ const total=page.locator('[data-market=total][data-period=FT]');
+ await expect(total.locator('td').nth(4)).toContainText('227.6');await expect(total.locator('td').nth(5)).toContainText('229.2');await expect(total.locator('td').nth(6)).toContainText('238.0');
+ await expect(page.locator('[data-market="2-Points_total"] td').last()).toContainText('57.9');
+ await expect(page.locator('[data-market="3-Points_total"] td').last()).toContainText('25.9');
+ await expect(page.locator('[data-market="Rebounds_total"] td').last()).toHaveText('—');
+ await expect(page.locator('[data-market="2-Points_handicap_raw"] td').nth(4)).toHaveText('—');
+ expect((await page.locator('.quote-coverage').allTextContents()).filter(t=>t.includes('/')).every(t=>!/\/[3-9]\b/.test(t))).toBe(true); // This NBA regular-season sample has only 2 games; never use the saved mixed 7-game shooting ladder.
+ await page.getByRole('group',{name:'Покрытие рынков',exact:true}).getByRole('button',{name:'L5',exact:true}).click();await expect(page.locator('[data-quote-index]')).toHaveCount(actual.length);
+ await page.screenshot({path:`reports/mockup-v6-markets-${info.project.name}.png`,fullPage:false});
+ await page.getByRole('button',{name:'Отрезки',exact:true}).click();await expect(page.locator('#segment-window')).toHaveCount(0);
+ const intervals=page.locator('#segment-intervals button');await expect(intervals.first()).toBeVisible();await intervals.last().click();
+ const state=await page.evaluate(()=>(window as any).eval(`({name:selectedSegment,pf:visibleSegments().find(r=>r.name===selectedSegment).for.display.points.value})`));
+ await expect(page.locator('.segment-table tr.selected button')).toHaveAttribute('data-segment',state.name);
+ await expect(page.locator('#segment-score b').first()).toHaveText(state.pf==null?'—':state.pf.toFixed(1));
+ await expect(page.locator('#segment-body .compare-bars')).toHaveCount(9);
+ expect(await activeColor('#segment-intervals button.active')).not.toBe(await activeColor('.mode-bar button.active'));
+ await page.screenshot({path:`reports/mockup-v6-segments-${info.project.name}.png`,fullPage:false});
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);expect(errors).toEqual([]);
 });
