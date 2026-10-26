@@ -1058,3 +1058,70 @@ test('roster review mockup uses real stints, separated models and readable segme
  await expect(page.locator('#roster-heading')).toContainText('Подтверждён');
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);expect(errors).toEqual([]);
 });
+
+
+test('review v5 integrates form, personal segments and league directories without changing roster forecasts',async({page},info)=>{
+ test.setTimeout(180000);const errors:string[]=[],http:string[]=[];
+ page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>{if(/^https?:/.test(r.url()))http.push(r.url())});
+ if(info.project.name==='chromium')await page.setViewportSize({width:1760,height:1100});
+ await page.goto('file:///'+process.cwd().replaceAll('\\','/')+'/docs/per100/match-center-roster-review.html');
+ const header=await page.locator('#match-forecast-result').innerText();
+ await page.getByRole('button',{name:'Форма команд',exact:true}).click();
+ const home=page.locator('#form-team-home'),away=page.locator('#form-team-away');
+ const initialAway=await away.locator('.form-rates').innerText();
+ for(const team of ['home','away'])for(const window of ['Season','L5','L10'])for(const venue of ['Overall','Home','Away']){
+  const card=page.locator('#form-team-'+team);await card.locator('.form-filter').getByRole('button',{name:window,exact:true}).click();await card.locator('.form-filter').getByRole('button',{name:venue,exact:true}).click();
+  const expected=await page.evaluate(({team,win,venue})=>(window as any).eval(`V5.profiles['${win}|${venue}']['${team}'].overview`),{team,win:window==='Season'?'season':window==='L5'?'last5':'last10',venue:venue==='Overall'?'all':venue.toLowerCase()});
+  for(const [i,key] of ['ortg','drtg','net_rtg','pace48_shared'].entries())await expect(card.locator('.form-rates b').nth(i)).toHaveText(typeof expected[key]==='number'?expected[key].toFixed(1):'—');
+  if(team==='home')expect(await away.locator('.form-rates').innerText()).toBe(initialAway);
+ }
+ await home.locator('.form-filter').getByRole('button',{name:'Season',exact:true}).click();await home.locator('.form-filter').getByRole('button',{name:'Overall',exact:true}).click();
+ await home.getByRole('button',{name:'Половины',exact:true}).click();await expect(home.locator('.mean-table tbody tr')).toHaveCount(2);
+ await home.getByRole('button',{name:'Четверти',exact:true}).click();await expect(home.locator('.mean-table tbody tr')).toHaveCount(4);
+ const quarter=await page.evaluate(()=>(window as any).eval('V5.form.teams.home.history.map(g=>g.quarters["1"])'));
+ await expect(home.locator('.mean-table tbody tr').first().locator('td').nth(1)).toHaveText((quarter.reduce((a:number,b:number)=>a+b,0)/quarter.length).toFixed(1));
+ await page.locator('#form').screenshot({path:`reports/mockup-v5-form-${info.project.name}.png`});
+ await page.getByRole('button',{name:'Последние матчи',exact:true}).click();await expect(page.locator('#form [data-history-game]')).toHaveCount(2);
+ await page.getByRole('button',{name:/Показать ещё/}).click();await expect(page.locator('#form [data-history-game]')).toHaveCount(12);
+ await expect(page.locator('#form .season-divider')).toContainText(['Сезон 2027','Сезон 2026']);
+ await page.getByRole('button',{name:'H2H',exact:true}).click();await expect(page.locator('#form [data-history-game]')).toHaveCount(10);
+ expect(await page.locator('#form [data-history-game]').evaluateAll(rows=>rows.some(r=>r.getAttribute('data-history-game')?.endsWith(':0022600118')))).toBe(false);
+ await page.getByRole('group',{name:'Перспектива H2H',exact:true}).getByRole('button',{name:'Memphis Grizzlies',exact:true}).click();
+ await page.getByRole('button',{name:'Четверти и статистика',exact:true}).click();await expect(page.locator('#form .history-table')).toContainText('2PM/A');
+ await page.locator('#form').screenshot({path:`reports/mockup-v5-h2h-${info.project.name}.png`});
+ await page.getByRole('button',{name:'Отрезки',exact:true}).click();await page.getByRole('group',{name:'Тип отрезков',exact:true}).getByRole('button',{name:'Игроки',exact:true}).click();
+ for(const team of ['Sacramento Kings','Memphis Grizzlies'])for(const window of ['Season','L5','L10'])for(const venue of ['Overall','Home','Away'])for(const width of ['Четверть','5:00','6:00']){
+  await page.getByRole('group',{name:'Команда игрока',exact:true}).getByRole('button',{name:team,exact:true}).click();
+  await page.getByRole('group',{name:'Выборка игрока',exact:true}).getByRole('button',{name:window,exact:true}).click();
+  await page.getByRole('group',{name:'Площадка игрока',exact:true}).getByRole('button',{name:venue,exact:true}).click();
+  await page.getByRole('group',{name:'Размер отрезка игрока',exact:true}).getByRole('button',{name:width,exact:true}).click();
+  const input=await page.evaluate(()=>(window as any).eval('({data:personalBlock(),state:personalState})'));
+  if(!input.data.players.length){await expect(page.locator('#personal-body')).toContainText('нет сохранённых');continue}
+  const player=input.data.players[0];await page.getByLabel('Игрок по отрезкам',{exact:true}).selectOption(player.player_id);
+  await expect(page.locator('.personal-table tbody tr')).toHaveCount(player.rows.length);
+  await expect(page.locator('.personal-table tbody tr').first().locator('td').nth(2)).toHaveText(player.rows[0][input.data.columns.indexOf('points')].toFixed(1));
+ }
+ await page.getByRole('group',{name:'Период игрока',exact:true}).getByRole('button',{name:'Q2',exact:true}).click();
+ expect((await page.locator('.personal-table tbody tr td:first-child').allTextContents()).every(t=>t.startsWith('Q2'))).toBe(true);
+ await page.locator('.personal-table tbody tr').last().click();const selected=await page.getByLabel('Интервал игрока',{exact:true}).inputValue();expect(selected.startsWith('Q2')).toBe(true);
+ await page.locator('#segments').screenshot({path:`reports/mockup-v5-personal-${info.project.name}.png`});
+ expect(await page.locator('#match-forecast-result').innerText()).toBe(header);
+ for(const league of ['NBA','EuroLeague','ACB Liga','NBL']){
+  const trigger=page.getByRole('button',{name:league+', меню лиги',exact:true});await trigger.click();await expect(page.getByRole('menu')).toBeVisible();
+  await expect(page.getByRole('menuitem')).toHaveText(['Матчи','Команды','Игроки']);await page.getByRole('menuitem',{name:'Команды',exact:true}).click();
+  await expect(page.locator('.match-forecast')).not.toBeVisible();await expect(page.locator('#league-preview .directory-table tbody tr')).toHaveCount(2);
+  await expect(page.locator('#league-preview .directory-table')).toContainText(league==='NBA'?'Pace48':'Pace40');
+  await page.locator('#league-preview .directory-table tbody tr').first().getByRole('button').click();await expect(page.locator('#directory-detail')).toContainText('Профиль до матча');
+  await page.getByRole('group',{name:'Раздел лиги',exact:true}).getByRole('button',{name:'Игроки',exact:true}).click();await expect(page.locator('#directory-table tbody tr').first()).not.toContainText('Игрок не найден');
+  await page.locator('#directory-table tbody tr').first().getByRole('button').click();await expect(page.locator('#directory-detail')).toContainText('ORtg');
+ }
+ await page.getByRole('button',{name:'NBA, меню лиги',exact:true}).click();await page.getByRole('menuitem',{name:'Игроки',exact:true}).click();
+ await page.getByLabel('Поиск игрока',{exact:true}).fill('Zach LaVine');await expect(page.locator('#directory-table tbody tr')).toHaveCount(1);
+ await page.locator('#directory-table').getByRole('button',{name:'Zach LaVine',exact:true}).click();await page.getByRole('button',{name:'Личные отрезки игрока →',exact:true}).click();
+ await expect(page.getByLabel('Игрок по отрезкам',{exact:true})).toHaveValue('203897');await expect(page.locator('#personal-body h3').first()).toHaveText('Zach LaVine');
+ await page.getByRole('button',{name:'NBA, меню лиги',exact:true}).click();await page.getByRole('menuitem',{name:'Матчи',exact:true}).click();
+ await page.getByLabel('Дата календаря лиги',{exact:true}).fill('2026-10-26');await expect(page.locator('[data-preview-game="nba:2027:0022600118"]')).toBeVisible();
+ await page.locator('[data-preview-game="nba:2027:0022600118"]').getByRole('button',{name:'Открыть согласованную карточку →',exact:true}).click();
+ expect(await page.locator('#match-forecast-result').innerText()).toBe(header);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);expect(errors).toEqual([]);expect(http).toEqual([]);
+});
