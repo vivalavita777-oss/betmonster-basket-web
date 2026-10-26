@@ -1187,3 +1187,45 @@ test('review v7 separates roster states, market groups and matching segment cont
  await page.screenshot({path:`reports/mockup-v7-personal-${info.project.name}.png`,fullPage:false});
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);expect(errors).toEqual([]);
 });
+
+
+test('local integrated review uses live API data and the v10 roster workflow',async({page},info)=>{
+ test.setTimeout(180000);const errors:string[]=[],failures:string[]=[],payloads=new Map<string,any>();
+ page.on('pageerror',e=>errors.push(e.message));page.on('response',r=>{if(r.url().includes('/api/backend/api/v2/')){if(r.status()>=400)failures.push(r.status()+' '+r.url());if(r.ok())void r.json().then(d=>payloads.set(new URL(r.url()).pathname+new URL(r.url()).search,d)).catch(()=>{})}});
+ if(info.project.name==='chromium')await page.setViewportSize({width:1760,height:1100});
+ await page.goto('/games/nba/2027/0022600118?lang=ru');await expect(page.getByRole('switch',{name:'Memphis Grizzlies: Zach Edey',exact:true})).toBeVisible({timeout:60000});
+ const header=page.locator('.match-forecast'),before=await header.locator('[data-result=away]').innerText();
+ const source=payloads.get('/api/backend/api/v2/games/nba/2027/0022600118/players?window=season&side=all');expect(source.identity.game_id).toBe('0022600118');
+ const state=source.data.teams.away,stints=state.lineup_history.stints.filter((r:any)=>!r.players.some((id:string)=>state.players.some((p:any)=>p.player_id===id&&/\bOUT\b/i.test([p.match_roster?.availability,p.match_roster?.injury_status,p.injury_status].join(' ')))));
+ const sum=(k:string)=>stints.reduce((v:number,r:any)=>v+r[k],0);await expect(page.locator('.team-panel').nth(1).locator('.rates b').first()).toHaveText((100*sum('points_for')/sum('off_possessions')).toFixed(1));
+ await page.getByRole('switch',{name:'Memphis Grizzlies: Zach Edey',exact:true}).click();expect(await header.locator('[data-result=away]').innerText()).not.toBe(before);
+ await page.getByRole('group',{name:'Расчёт матча',exact:true}).getByRole('button',{name:'M4',exact:true}).click();await expect(header).toContainText('Верните состав из БД');
+ await page.getByRole('button',{name:'Состав из БД',exact:true}).click();await expect(header.locator('[data-result=home]')).toHaveText('115.9');
+ await page.getByRole('group',{name:'Расчёт матча',exact:true}).getByRole('button',{name:'Финальный счёт',exact:true}).click();await expect(header.locator('[data-result=home]')).toHaveText('112');await expect(header.locator('.market-pick')).toHaveCount(0);
+ await page.getByRole('group',{name:'Расчёт матча',exact:true}).getByRole('button',{name:'Расчёт по составу',exact:true}).click();
+ await page.screenshot({path:`reports/integrated-v10-roster-${info.project.name}.png`,fullPage:false});
+ await page.getByRole('tab',{name:'Линия БК',exact:true}).click();await expect(page.locator('.quote-table').first()).toContainText('235.5');
+ for(const label of ['Основная линия','Половина / четверть','Показатели команды','Показатели игроков']){await page.getByRole('group',{name:'Раздел линии',exact:true}).getByRole('button',{name:label,exact:true}).click();await expect(page.locator('[data-market$="handicap_raw"]')).toHaveCount(0)}
+ await page.getByRole('tab',{name:'Форма команд',exact:true}).click();await expect(page.getByTestId('team-form-home')).toContainText('PF');await expect(page.locator('.fair-handicap')).toHaveCount(0);
+ await page.getByTestId('team-form-home').getByRole('button',{name:'Четверти и половины',exact:true}).click();await expect(page.locator('.period-means tbody tr')).toHaveCount(6);
+ await page.getByRole('button',{name:'Последние матчи',exact:true}).click();await expect(page.locator('.recent-team')).toHaveCount(2);await expect(page.locator('.recent-team').first().locator('[data-history-game]')).toHaveCount(2);
+ await page.locator('.recent-team').first().getByRole('button',{name:'Показать ещё 10 игр',exact:true}).click();await expect(page.locator('.recent-team').first().locator('[data-history-game]')).toHaveCount(12);await expect(page.locator('.recent-team').last().locator('[data-history-game]')).toHaveCount(2);
+ await page.getByRole('button',{name:'H2H',exact:true}).click();await expect(page.locator('.history-table tbody [data-history-game]')).toHaveCount(10);expect((await page.locator('[data-history-game]').evaluateAll(rows=>rows.map(r=>r.getAttribute('data-history-game')))).some(x=>x?.endsWith(':0022600118'))).toBe(false);
+ await page.getByRole('tab',{name:'Отрезки',exact:true}).click();await expect(page.getByTestId('review-segment-filters')).toBeVisible();await page.getByRole('group',{name:'Тип отрезков',exact:true}).getByRole('button',{name:'Игроки',exact:true}).click();await expect(page.getByLabel('Игрок по отрезкам',{exact:true})).toBeVisible({timeout:60000});await expect(page.locator('.personal-table')).toContainText('2PM / 2PA');
+ await page.getByRole('group',{name:'Выборка отрезков',exact:true}).getByRole('button',{name:'L5',exact:true}).click();await expect(page.getByLabel('Игрок по отрезкам',{exact:true})).toBeVisible();
+ await page.getByRole('group',{name:'Размер отрезка',exact:true}).getByRole('button',{name:'5:00',exact:true}).click();await expect(page.locator('.personal-table tbody tr')).toHaveCount(12);
+ await page.screenshot({path:`reports/integrated-v10-personal-${info.project.name}.png`,fullPage:false});
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);expect(errors).toEqual([]);expect(failures).toEqual([]);
+});
+
+test('local review supports ACB NBL and preserves EuroLeague Flow canaries',async({page},info)=>{
+ test.setTimeout(240000);const errors:string[]=[],failures:string[]=[];page.on('pageerror',e=>errors.push(e.message));page.on('response',r=>{if(r.url().includes('/api/backend/api/v2/')&&r.status()>=400)failures.push(r.status()+' '+r.url())});
+ if(info.project.name==='chromium')await page.setViewportSize({width:1760,height:1100});
+ for(const [league,id] of [['acb-liga','105405'],['nbl','330000034'],['euroleague','52'],['euroleague','45'],['euroleague','9']]){
+  await page.goto(`/games/${league}/2027/${id}?lang=ru`);await expect(page.getByTestId('match-review')).toBeVisible({timeout:60000});await expect(page.locator('.roster tbody tr').first()).toBeVisible({timeout:60000});
+  if(league==='euroleague'){await page.getByRole('tab',{name:'Game Flow',exact:true}).click();await expect(page.getByRole('heading',{name:'Game Flow',exact:true})).toBeVisible();await expect(page.locator('.per100-flow-chart')).toBeVisible({timeout:60000});}
+  else{await page.getByRole('tab',{name:'Отрезки',exact:true}).click();await expect(page.locator('.segment-table')).toBeVisible({timeout:60000});await expect(page.locator('.segment-summary .metric-group')).toHaveCount(4);await page.screenshot({path:`reports/integrated-v10-${league}-${info.project.name}.png`,fullPage:false});}
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ }
+ expect(errors).toEqual([]);expect(failures).toEqual([]);
+});
