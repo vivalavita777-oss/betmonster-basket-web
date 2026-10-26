@@ -430,6 +430,13 @@ export function calculateLineupHistory(history:LineupHistory|undefined,excluded:
   game_ids:[...new Set(rows.map(r=>r.game_id))],partial:Boolean(history?.excluded_games.length)||rows.some(r=>r.seconds==null||r.points_for==null||r.points_against==null||r.off_possessions==null||r.def_possessions==null)};
 }
 
+// Equal-possession rating equivalent, not observed points per minute or an M2 prediction.
+export function lineupPointsEquivalent(r:ReturnType<typeof calculateLineupHistory>){
+ const validPace=r.pace!=null&&Number.isFinite(r.pace)&&r.pace>0;
+ const convert=(rate:number|null)=>validPace&&rate!=null&&Number.isFinite(rate)?rate*r.pace!/100:null;
+ return {for:convert(r.ortg),against:convert(r.drtg)};
+}
+
 function PlayersM2({seed,excluded}:{seed?:M2ScenarioSeed;excluded:string[]}){
  const {t}=useLocale();const baseline=seed?calculateM2Scenario(seed):null;
  const parity=Boolean(baseline?.available&&baseline.forecast&&seed&&Object.entries(baseline.forecast).every(([k,v])=>seed.baseline[k]!=null&&Math.abs(v-seed.baseline[k]!)<=.055)&&(['home','away'] as const).every(side=>Math.abs(baseline.teams[side].ortg-seed.baseline[side+'_off']!)<=.055&&Math.abs(baseline.teams[side].drtg-seed.baseline[side+'_def']!)<=.055));
@@ -445,13 +452,21 @@ function PlayersM2({seed,excluded}:{seed?:M2ScenarioSeed;excluded:string[]}){
 }
 
 function HistoricalRoster({team,excluded}:{team:PlayersData['teams'][string];excluded:string[]}){
- const {t}=useLocale();const h=team.lineup_history,r=calculateLineupHistory(h,excluded);
+ const {t}=useLocale();const h=team.lineup_history,r=calculateLineupHistory(h,excluded),baseline=calculateLineupHistory(h);
+ const points=lineupPointsEquivalent(r),basePoints=lineupPointsEquivalent(baseline);
+ const comparison=(current:number|null,base:number|null)=>current!=null&&base!=null&&excluded.length?`${value(base)} → ${value(current)} (${current-base>=0?'+':''}${value(current-base)})`:null;
  const names=team.players.filter(p=>excluded.includes(p.player_id)).map(p=>p.player_name);
  return <div className="mc-roster-history" data-testid="roster-history">
   <div className="panel-head"><h4>{t('Как команда играла при этих условиях','How the team played under these conditions')}</h4><span className="tag">{h?.season||'—'} · {h?.window==='season'?'Season':h?.window==='last5'?'L5':'L10'} · {h?.side==='all'?'Overall':h?.side==='home'?'Home':'Away'}</span></div>
   <p className="small">{names.length?`${t('Без','Without')} ${names.join(', ')}`:t('Все сыгранные пятёрки','All played lineups')}. {t('История до матча; это не прогноз. ON разрешает участие, OFF исключает игрока из каждого выбранного отрезка.','History before this game; this is not a forecast. ON allows participation; OFF excludes a player from every selected stint.')}</p>
   {!r.stints?<p role="status">{h?.stints.length?t('При этих условиях сыгранных отрезков нет.','No played stints match these conditions.'):t('В выбранной истории нет доступных отрезков пятёрок.','No lineup stints are available in the selected history.')}</p>:<>
-   <div className="mc-roster-history-metrics">{[['ORtg',r.ortg],['DRtg',r.drtg],['Net',r.net],[h?.regulation===48?'Pace48':'Pace40',r.pace],['PF / PA',`${value(r.points_for,0)} / ${value(r.points_against,0)}`],['OFF / DEF poss',`${value(r.off_possessions,0)} / ${value(r.def_possessions,0)}`]].map(([label,n])=><div key={label}><small>{label}</small><b>{typeof n==='string'?n:value(n)}</b></div>)}</div>
+   <div className="mc-roster-history-metrics">{[['ORtg',r.ortg,baseline.ortg],['DRtg',r.drtg,baseline.drtg],['Net',r.net,baseline.net],[h?.regulation===48?'Pace48':'Pace40',r.pace,baseline.pace],['PF / PA',`${value(r.points_for,0)} / ${value(r.points_against,0)}`],['OFF / DEF poss',`${value(r.off_possessions,0)} / ${value(r.def_possessions,0)}`]].map(([label,n,base])=><div key={String(label)}><small>{label}</small><b>{typeof n==='string'?n:value(n)}</b>{typeof n==='number'&&typeof base==='number'&&excluded.length>0&&<small className="mc-roster-change" title={t('Вся история → выбранные отрезки; разница не является причинным эффектом игрока','All history → selected stints; the difference is not a causal player effect')}>{comparison(n,base)}</small>}</div>)}</div>
+   <div className="mc-roster-points" data-testid="roster-points-equivalent">
+    <div><strong>{t('Рейтинги → очки','Ratings → points')}</strong><small>{t('На','Per')} {h?.regulation||40} {t('мин при темпе выборки','min at the sample pace')} · {value(r.pace)} {t('влад.','poss.')}</small></div>
+    <div><small>{t('Набрано · эквивалент','Scored · equivalent')}</small><b>{value(points.for)}</b>{excluded.length>0&&<small>{comparison(points.for,basePoints.for)}</small>}</div>
+    <div><small>{t('Пропущено · эквивалент','Allowed · equivalent')}</small><b>{value(points.against)}</b>{excluded.length>0&&<small>{comparison(points.against,basePoints.against)}</small>}</div>
+    <details><summary>{t('Как считается','How it works')}</summary><p>{t('Очки = рейтинг × Pace / 100. Для атаки и защиты используется одинаковое число владений: среднее OFF и DEF, приведённое к длительности матча. Это пересчёт исторических рейтингов, а не прогноз счёта и не фактические очки за 48/40 минут. Исходная и выбранная выборки используют свой темп.','Points = rating × Pace / 100. Offense and defense use the same possession count: the mean of OFF and DEF, normalized to game duration. This converts historical ratings; it is not a score prediction or observed points per 48/40 minutes. Baseline and selected samples each use their own pace.')}</p></details>
+   </div>
    <p className="mc-roster-sample" data-testid="roster-history-sample">{t('Матчи','Games')}: {r.games} · {t('Отрезки','Stints')}: {r.stints} · {t('Время','Time')}: {r.seconds==null?'—':`${Math.floor(r.seconds/60)}:${String(r.seconds%60).padStart(2,'0')}`} · {t('Владения OFF / DEF','OFF / DEF possessions')}: {value(r.off_possessions,0)} / {value(r.def_possessions,0)}</p>
    {(r.games<5||(r.off_possessions??0)<100||(r.def_possessions??0)<100)&&<p className="small">{t('Малая выборка: описывает только эти отрезки и не переносится на полный будущий матч.','Small sample: these results describe only these stints, not a full future game.')}</p>}
   </>}

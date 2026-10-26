@@ -217,6 +217,13 @@
 .per100 .mc-roster-history-metrics small{display:block;font-size:12px;color:#a6bdd4;margin-bottom:4px}
 .per100 .mc-roster-history-metrics b{font-size:23px;font-variant-numeric:tabular-nums}
 .per100 .mc-roster-sample{color:#bfcedf;font-size:14px;font-variant-numeric:tabular-nums;margin:10px 0}
+.per100 .mc-roster-history-metrics .mc-roster-change{margin-top:6px;color:#c0d2e5;font-size:12px}
+.per100 .mc-roster-points{display:grid;grid-template-columns:1.4fr 1fr 1fr;gap:12px;padding:14px;border:1px solid #3b5264;background:#132638;border-radius:8px;font-variant-numeric:tabular-nums}
+.per100 .mc-roster-points small{display:block;color:#b1c3d6;font-size:12px}
+.per100 .mc-roster-points b{display:block;font-size:28px}
+.per100 .mc-roster-points details{grid-column:1/-1;color:#b1c3d6;font-size:12px}
+.per100 .mc-roster-points summary{cursor:pointer}
+@media(max-width:600px){.per100 .mc-roster-points{grid-template-columns:1fr 1fr}.per100 .mc-roster-points>div:first-child{grid-column:1/-1}}
 .per100 .mc-roster-history pre{white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%;font-size:11px}
 .per100 .mc-player-scenario>summary{font-size:15px;font-weight:750;cursor:pointer;padding:5px 0}
 .per100 .mc-players .mc-player-table{min-width:1300px}

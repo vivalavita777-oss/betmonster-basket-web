@@ -1,6 +1,6 @@
 import {act,cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {afterEach,expect,it,vi} from 'vitest';
-import {CalculationsSection,LineMarketsSection,TeamFormSection,PlayersSection,SegmentsSection,useRead,calculateM2Scenario,calculateLineupHistory} from '@/components/per100/MatchCenter';
+import {CalculationsSection,LineMarketsSection,TeamFormSection,PlayersSection,SegmentsSection,useRead,calculateM2Scenario,calculateLineupHistory,lineupPointsEquivalent} from '@/components/per100/MatchCenter';
 import type {CenterBlock,MarketsData,PrematchData,TeamFormData} from '@/lib/per100/types';
 import {StrictMode} from 'react';
 
@@ -472,4 +472,23 @@ it('labels official NBA team ratings separately from PBP history without adding 
  expect(home.querySelectorAll('.mc-kpi-table th')).toHaveLength(9);
  expect(home.querySelector('.mc-kpi-table')?.textContent).toContain('108.3');
  expect(home.querySelector('.mc-window-table')?.textContent).toContain('100.0');
+});
+
+
+it('converts audited Edey OFF ratings at shared NBA pace without inventing missing counts',()=>{
+ const h=rosterFixture().teams.home.lineup_history!;
+ h.stints=[{...h.stints[0],seconds:3149,points_for:111,points_against:132,off_possessions:114,def_possessions:115}];
+ const r=calculateLineupHistory(h),p=lineupPointsEquivalent(r);
+ expect(r.ortg).toBeCloseTo(97.368421);expect(r.drtg).toBeCloseTo(114.782609);
+ expect(r.net).toBeCloseTo(-17.414188);expect(r.pace).toBeCloseTo(104.718958);
+ expect(p.for).toBeCloseTo(101.963196);expect(p.against).toBeCloseTo(120.199152);
+ expect(p.for).not.toBeCloseTo(111*2880/3149); // Shared possessions, not a direct time extrapolation.
+ h.regulation=40;expect(lineupPointsEquivalent(calculateLineupHistory(h)).for).toBeCloseTo(p.for!*40/48);
+ h.stints[0].def_possessions=null;expect(lineupPointsEquivalent(calculateLineupHistory(h))).toEqual({for:null,against:null});
+ h.stints[0].def_possessions=115;h.stints[0].points_for=null;
+ expect(lineupPointsEquivalent(calculateLineupHistory(h)).for).toBeNull();
+ expect(lineupPointsEquivalent(calculateLineupHistory(h)).against).not.toBeNull();
+ h.stints[0].points_for=0;expect(lineupPointsEquivalent(calculateLineupHistory(h)).for).toBe(0);
+ h.stints[0].seconds=0;expect(lineupPointsEquivalent(calculateLineupHistory(h))).toEqual({for:null,against:null});
+ expect(lineupPointsEquivalent(calculateLineupHistory(undefined))).toEqual({for:null,against:null});
 });

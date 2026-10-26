@@ -902,3 +902,49 @@ test('league menu opens independent NBA ACB NBL and EuroLeague calendars without
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  expect(errors).toEqual([]);expect(failures).toEqual([]);
 });
+
+
+test('Edey roster audit shows points equivalent and restores the full sample',async({page},info)=>{
+ test.setTimeout(180000);const errors:string[]=[];const failures:string[]=[];
+ page.on('pageerror',e=>errors.push(e.message));page.on('response',r=>{if(r.url().includes('/api/backend/api/v2/')&&r.status()>=500)failures.push(`${r.status()} ${r.url()}`)});
+ await page.goto('/games/nba/2027/0022600118?lang=ru');
+ const response=page.waitForResponse(r=>r.url().includes('/0022600118/players?')&&r.status()===200);
+ await page.getByRole('tab',{name:'Игроки',exact:true}).click();const api=await(await response).json();
+ const pregame=page.getByRole('button',{name:'Pregame AS-OF',exact:true});if(await pregame.isVisible())await pregame.click();
+ const team=page.getByTestId('players-team-away'),history=team.getByTestId('roster-history');
+ const edey=page.getByRole('switch',{name:'Memphis Grizzlies: Zach Edey',exact:true});await expect(edey).toBeVisible();
+ // Make the baseline explicit: all available means no required-ON condition.
+ for(const toggle of await team.getByRole('switch').all())if(await toggle.getAttribute('aria-checked')==='false')await toggle.click();
+ const all=api.data.teams.away.lineup_history.stints;
+ const expected=(rows:any[])=>{const sum=(key:string)=>rows.every(r=>r[key]!=null)?rows.reduce((n,r)=>n+r[key],0):null;
+  const off=sum('off_possessions'),def=sum('def_possessions'),seconds=sum('seconds');
+  const ortg=100*sum('points_for')/off,drtg=100*sum('points_against')/def,pace=(off+def)/2*2880/seconds;
+  return {ortg,drtg,pace,pf:ortg*pace/100,pa:drtg*pace/100};};
+ const assertValues=async(rows:any[])=>{const e=expected(rows);
+  await expect(history.locator('.mc-roster-history-metrics b').nth(0)).toHaveText(e.ortg.toFixed(1));
+  await expect(history.locator('.mc-roster-history-metrics b').nth(1)).toHaveText(e.drtg.toFixed(1));
+  const pts=history.getByTestId('roster-points-equivalent');
+  await expect(pts.locator('b').nth(0)).toHaveText(e.pf.toFixed(1));await expect(pts.locator('b').nth(1)).toHaveText(e.pa.toFixed(1));
+ };
+ await assertValues(all);await edey.click();await assertValues(all.filter((r:any)=>!r.players.includes('1641744')));
+ await expect(history.locator('.mc-roster-change').first()).toContainText('→');
+ await history.scrollIntoViewIfNeeded();await page.screenshot({path:`reports/edey-points-${info.project.name}.png`,fullPage:false});
+ await edey.click();await assertValues(all);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);expect(errors).toEqual([]);expect(failures).toEqual([]);
+});
+
+test('roster review mockup uses real stints, separated models and readable segments',async({page},info)=>{
+ const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.goto('file:///'+process.cwd().replaceAll('\\','/')+'/docs/per100/match-center-roster-review.html');
+ await expect(page.locator('#impact-away')).toContainText('97.4');
+ await page.screenshot({path:`reports/roster-review-${info.project.name}.png`,fullPage:false});
+ await page.getByRole('button',{name:'Включить всех',exact:true}).click();await expect(page.locator('#impact-away')).toContainText('115.3');
+ await page.getByRole('switch',{name:'Memphis Grizzlies: Zach Edey',exact:true}).click();
+ await expect(page.locator('#impact-away')).toContainText('102.0');await expect(page.locator('#impact-away')).toContainText('120.2');
+ await page.getByRole('button',{name:'Модели',exact:true}).click();await expect(page.locator('#model-result .model-score')).toBeVisible();
+ await page.getByRole('button',{name:'Отрезки',exact:true}).click();await expect(page.getByRole('heading',{name:'Броски · забито / попытки за игру'})).toBeVisible();
+ await page.getByRole('button',{name:'Q2',exact:true}).click();await expect(page.getByLabel('Интервал')).toHaveValue('Q2:0-300');
+ await page.getByLabel('Команда отрезков').selectOption('home');
+ await page.screenshot({path:`reports/roster-segments-review-${info.project.name}.png`,fullPage:false});
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);expect(errors).toEqual([]);
+});
