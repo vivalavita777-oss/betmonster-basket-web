@@ -177,12 +177,55 @@ class SupervisorSafetyTests(unittest.TestCase):
         with patch.object(stack, 'port_open', return_value=False), \
                 patch.object(stack, 'credentials', return_value=env), \
                 patch.object(stack, 'prepare_tunnel', side_effect=prepared), \
+                patch.object(stack, 'prepare_cache_tunnel'), \
                 patch.object(stack, 'launch', side_effect=RuntimeError('backend failed')), \
                 patch.object(stack, 'stop') as stop, patch.object(stack, 'log'):
             with self.assertRaisesRegex(RuntimeError, 'backend failed'):
                 stack.start(state)
         stop.assert_called_once_with(state)
         self.assertEqual(list(state['processes']), ['tunnel'])
+
+    def test_cache_forward_uses_db1_and_own_port_and_is_stopped_by_owner(self):
+        env,state={}, {'processes':{}}
+        probe=MagicMock()
+        result=stack.subprocess.CompletedProcess([],0,stdout='{"per100_per100_private":{"IPAddress":"172.18.0.2"}}')
+        def launched(name,command,cwd,environ,target):
+            target['processes'][name]={'pid':104,'created':'owned'}
+        with patch.object(stack.subprocess,'run',return_value=result), \
+                patch.object(stack,'tunnel_command',return_value=['ssh','-L','old','host']), \
+                patch.object(stack,'launch',side_effect=launched) as launch, \
+                patch.object(stack,'wait_port'),patch.object(stack,'save_state'),patch.object(stack,'log'), \
+                patch('redis.Redis',return_value=probe) as client:
+            stack.prepare_cache_tunnel(env,state)
+        command=launch.call_args.args[1]
+        self.assertNotIn(':6381:',command[2])
+        self.assertIn(':172.18.0.2:6379',command[2])
+        self.assertEqual(client.call_args.kwargs['db'],1)
+        self.assertEqual(env['PER100_CACHE_ENABLED'],'1')
+        self.assertEqual(list(state['processes']),['cache_tunnel'])
+        probe.close.assert_called_once()
+        with patch.object(stack,'alive',return_value=False),patch.object(stack,'save_state'),patch.object(stack,'log'):
+            stack.stop(state)
+        self.assertEqual(state,{'processes':{}})
+
+    def test_disabled_cache_does_not_start_a_tunnel(self):
+        env={'PER100_CACHE_ENABLED':'0'}
+        with patch.object(stack,'launch') as launch,patch.object(stack.subprocess,'run') as run:
+            stack.prepare_cache_tunnel(env,{'processes':{}})
+        launch.assert_not_called();run.assert_not_called()
+
+    def test_cache_outage_does_not_block_backend_start(self):
+        env,state={}, {'processes':{}}
+        with patch.object(stack,'port_open',return_value=False), \
+                patch.object(stack,'credentials',return_value=env), \
+                patch.object(stack,'prepare_tunnel'), \
+                patch.object(stack,'prepare_cache_tunnel',side_effect=RuntimeError('cache down')), \
+                patch.object(stack,'launch',side_effect=RuntimeError('backend reached')) as launch, \
+                patch.object(stack,'save_state'),patch.object(stack,'stop'),patch.object(stack,'log'):
+            with self.assertRaisesRegex(RuntimeError,'backend reached'):
+                stack.start(state)
+        self.assertEqual(launch.call_args.args[0],'backend')
+        self.assertEqual(launch.call_args.args[3]['PER100_CACHE_ENABLED'],'0')
 
 
     def test_status_cannot_report_ready_from_cached_http_with_a_dead_owned_tunnel(self):

@@ -10,6 +10,7 @@ import ctypes
 from ctypes import wintypes
 from datetime import datetime
 import json
+import ipaddress
 import os
 from pathlib import Path
 import shutil
@@ -276,6 +277,8 @@ def prepare_tunnel(env: dict, state: dict) -> None:
 def check_services(state: dict) -> None:
     if state.get("database", {}).get("tunnel") == "managed" and not alive(state["processes"].get("tunnel", {})):
         raise RuntimeError("Managed SSH tunnel is not running; run START_PER100.cmd to recover")
+    if state.get('cache') and not alive(state['processes'].get('cache_tunnel',{})):
+        raise RuntimeError('Managed Redis cache tunnel is not running; run START_PER100.cmd to recover')
     for name in ("backend", "frontend"):
         if name not in state["processes"] or not alive(state["processes"][name]):
             raise RuntimeError(f"Managed {name} is not running; run START_PER100.cmd")
@@ -288,9 +291,49 @@ def check_services(state: dict) -> None:
     log("READY: " + WEB + "/schedule; API=" + API + "; leagues=" + str(sorted(ids(leagues))))
 
 
+def prepare_cache_tunnel(env: dict, state: dict) -> None:
+    """Own a separate Redis forward. Never take over foreign port 6381."""
+    if env.get('PER100_CACHE_ENABLED', '1').lower() in ('0','false','no'):
+        env['PER100_CACHE_ENABLED'] = '0'
+        return
+    import redis
+    remote = "docker inspect --format '{{json .NetworkSettings.Networks}}' per100-redis-1"
+    result = subprocess.run(['ssh','-o','ClearAllForwardings=yes','per100-vps',remote],
+                            capture_output=True,text=True,timeout=20)
+    if result.returncode:
+        raise RuntimeError('Cannot inspect existing Redis network for local cache tunnel')
+    networks = json.loads(result.stdout)
+    address = str(ipaddress.ip_address(networks['per100_per100_private']['IPAddress']))
+    for port in range(6382,6402):
+        try:
+            with socket.socket(socket.AF_INET,socket.SOCK_STREAM) as listener:
+                listener.bind(('127.0.0.1',port))
+            break
+        except OSError:
+            continue
+    else:
+        raise RuntimeError('No free local Redis tunnel port; no foreign listener stopped')
+    command = tunnel_command(port)
+    command[command.index('-L')+1] = f'127.0.0.1:{port}:{address}:6379'
+    launch('cache_tunnel',command,ROOT,os.environ.copy(),state)
+    wait_port(port,'cache_tunnel',state)
+    probe = redis.Redis(host='127.0.0.1',port=port,db=1,
+                        password=env.get('PER100_CACHE_REDIS_PASSWORD') or None,
+                        socket_connect_timeout=2,socket_timeout=2)
+    try:
+        probe.ping()
+    finally:
+        probe.close()
+    env.update(PER100_CACHE_ENABLED='1',PER100_CACHE_REDIS_HOST='127.0.0.1',
+               PER100_CACHE_REDIS_PORT=str(port),PER100_CACHE_NAMESPACE='local')
+    state['cache'] = {'host':'127.0.0.1','port':port,'db':1,'tunnel':'managed'}
+    save_state(state)
+    log(f'Cache tunnel ready: port={port}; Redis DB=1; website budget=64 MiB; source Redis settings unchanged')
+
+
 def stop(state: dict) -> None:
     failures = []
-    for name in ("frontend", "backend", "tunnel"):
+    for name in ("frontend", "backend", "cache_tunnel", "tunnel"):
         record = state["processes"].get(name)
         if record is None:
             continue
@@ -312,6 +355,7 @@ def stop(state: dict) -> None:
     if failures:
         raise RuntimeError("Could not stop: " + ", ".join(failures))
     state.pop("database", None)
+    state.pop("cache", None)
     save_state(state)
     log("STOPPED: managed PER100 services only; reused external SSH tunnel is preserved")
 
@@ -325,6 +369,8 @@ def start(state: dict) -> None:
                 raise RuntimeError("Old local state has no verified database port")
             if database["tunnel"] == "managed" and not alive(processes.get("tunnel", {})):
                 raise RuntimeError("Owned SSH tunnel stopped")
+            if state.get('cache') and not alive(processes.get('cache_tunnel',{})):
+                raise RuntimeError('Owned Redis cache tunnel stopped')
             env = credentials()
             env["PER100_DB_PORT"] = str(database["port"])
             check_database(env)
@@ -353,6 +399,15 @@ def start(state: dict) -> None:
     try:
         env = credentials()
         prepare_tunnel(env, state)
+        try:
+            prepare_cache_tunnel(env, state)
+        except Exception as exc:
+            # Optional cache must not prevent the read-only website starting.
+            # Any forward already launched stays tracked for normal STOP cleanup.
+            env['PER100_CACHE_ENABLED'] = '0'
+            state.pop('cache',None)
+            save_state(state)
+            log(f'WARNING: Redis cache unavailable [{type(exc).__name__}]; starting API without cache')
         launch("backend", [sys.executable, "-m", "uvicorn", "app.main:app", "--app-dir",
             "basket_public_api", "--host", "127.0.0.1", "--port", "8001"], BACKEND, env, state)
         wait_http(API + "/openapi.json", "backend", state, seconds=30)
