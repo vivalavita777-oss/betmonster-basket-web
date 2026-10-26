@@ -1136,6 +1136,8 @@ test('review v7 separates roster states, market groups and matching segment cont
  const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
  if(info.project.name==='chromium')await page.setViewportSize({width:1760,height:1100});
  await page.goto('file:///'+process.cwd().replaceAll('\\','/')+'/docs/per100/match-center-roster-review.html');
+ await expect(page.locator('.market-line-edge').first()).toContainText('Линия БК: 115.5');await expect(page.locator('.market-line-edge').first()).toContainText('Запас 7.4 очк.');
+ expect(await page.locator('.market-line-edge').evaluateAll(els=>els.every(e=>e.scrollWidth<=e.clientWidth))).toBe(true);
  const activeColor=async(selector:string)=>page.locator(selector).evaluate(el=>getComputedStyle(el).backgroundColor);
  expect(await activeColor('nav.tabs button.active')).not.toBe(await activeColor('.mode-bar button.active'));
  const savedStatus=await page.evaluate(()=>(window as any).eval(`(()=>{const saved=ROSTER_SOURCE.home.lineup_type;ROSTER_SOURCE.home.lineup_type='expected';renderRosterStatus();return saved})()`));
@@ -1144,6 +1146,7 @@ test('review v7 separates roster states, market groups and matching segment cont
  expect(colors[0].bg).not.toBe(colors[1].bg);expect(colors.every(c=>c.text==='rgb(255, 255, 255)')).toBe(true);
  await page.evaluate(saved=>(window as any).eval(`ROSTER_SOURCE.home.lineup_type=${JSON.stringify(saved)};renderRosterStatus()`),savedStatus);
  await page.screenshot({path:`reports/mockup-v6-roster-${info.project.name}.png`,fullPage:false});
+ await page.getByRole('button',{name:'Форма команд',exact:true}).click();await expect(page.locator('.fair-handicap')).toHaveCount(0);await expect(page.getByRole('button',{name:'Margin · разница очков',exact:true})).toHaveCount(2);
  await page.getByRole('button',{name:'Линия БК',exact:true}).click();
  const actual:number[]=[];
  for(const key of ['main','periods','props','players']){await page.locator(`[data-market-tab=${key}]`).click();actual.push(...await page.locator('[data-quote-index]').evaluateAll(els=>els.map(e=>Number(e.getAttribute('data-quote-index')))));}
@@ -1177,7 +1180,7 @@ test('review v7 separates roster states, market groups and matching segment cont
  await page.screenshot({path:`reports/mockup-v7-segments-${info.project.name}.png`,fullPage:false});
  await page.getByRole('group',{name:'Тип отрезков',exact:true}).getByRole('button',{name:'Игроки',exact:true}).click();
  await expect(page.locator('#personal-controls .filter-row')).toHaveCount(4);await expect(page.locator('#personal-interval')).toHaveCount(0);
- await expect(page.locator('.personal-player-row #personal-player')).toBeVisible();await expect(page.locator('.personal-player-row h3')).toHaveText('Zach LaVine');await expect(page.locator('#personal-body .selected-segment')).toContainText('Выбранный отрезок:');
+ await expect(page.locator('.personal-player-row #personal-player')).toBeVisible();await expect(page.locator('.personal-player-row h3')).toHaveText('Zach LaVine');await expect(page.locator('.personal-player-team')).toHaveText('Sacramento Kings');await expect(page.locator('#personal-body')).not.toContainText('· личная статистика');await expect(page.locator('#personal-body .selected-segment')).toContainText('Выбранный отрезок:');
  await expect(page.locator('#personal-body .compare-bars')).toHaveCount(8);await expect(page.locator('#personal-body')).toContainText('Эффективность');
  await expect(page.locator('[data-segment-view=team] svg')).toBeAttached();await expect(page.locator('[data-segment-view=personal] svg')).toBeVisible();
  expect(await activeColor('[data-segment-view=personal]')).not.toBe(await activeColor('#personal-controls button.active >> nth=0'));
