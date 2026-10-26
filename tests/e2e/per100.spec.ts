@@ -1026,7 +1026,7 @@ test('roster review mockup uses real stints, separated models and readable segme
  expect(statuses.expected.label).toBe('Не подтверждён');expect(statuses.confirmed.label).toBe('Подтверждён');expect(statuses.unknown.label).toBe('Не подтверждён');
  await page.getByRole('button',{name:'Линия БК',exact:true}).click();await expect(page.locator('#market-body')).toContainText('235.5');
  await page.getByRole('button',{name:'Отрезки',exact:true}).click();
- await expect(page.locator('#segment-filters .filter-row')).toHaveCount(3);
+ await expect(page.locator('#segment-filters .filter-row')).toHaveCount(4);
  await expect(page.getByRole('heading',{name:'Броски · забито / попытки',exact:true})).toBeVisible();
  await expect(page.locator('#segment-body')).not.toContainText('Ассисты');
  await expect(page.locator('#segment-table')).toContainText('AST');
@@ -1050,7 +1050,7 @@ test('roster review mockup uses real stints, separated models and readable segme
  }
  await page.getByRole('button',{name:'Q2',exact:true}).click();
  const names=await page.locator('.segment-table tbody tr td:first-child').allTextContents();expect(names.every(n=>n.startsWith('Q2'))).toBe(true);
- await page.locator('.segment-table tbody tr').last().locator('td').nth(2).click();await expect(page.locator('#segment-intervals button.active')).toContainText('Q2');
+ await page.locator('.segment-table tbody tr').last().locator('td').nth(2).click();await expect(page.locator('#selected-segment')).toContainText('Q2');
  await page.getByRole('button',{name:'Состав и сценарий',exact:true}).click();
  for(const toggle of await page.locator('#teams .team-panel').first().getByRole('switch').all())if(await toggle.getAttribute('aria-checked')==='true')await toggle.click();
  await expect(page.locator('#match-forecast-result')).toContainText('недостаточно полных данных');
@@ -1108,7 +1108,7 @@ test('review v5 integrates form, personal segments and league directories withou
  }
  await page.getByRole('group',{name:'Период игрока',exact:true}).getByRole('button',{name:'Q2',exact:true}).click();
  expect((await page.locator('.personal-table tbody tr td:first-child').allTextContents()).every(t=>t.startsWith('Q2'))).toBe(true);
- await page.locator('.personal-table tbody tr').last().click();const selected=await page.getByLabel('Интервал игрока',{exact:true}).inputValue();expect(selected.startsWith('Q2')).toBe(true);
+ await page.locator('.personal-table tbody tr').last().click();const selected=await page.evaluate(()=>(window as any).eval('personalState.selected'));expect(selected.startsWith('Q2')).toBe(true);
  await page.locator('#segments').screenshot({path:`reports/mockup-v5-personal-${info.project.name}.png`});
  expect(await page.locator('#match-forecast-result').innerText()).toBe(header);
  for(const league of ['NBA','EuroLeague','ACB Liga','NBL']){
@@ -1132,7 +1132,7 @@ test('review v5 integrates form, personal segments and league directories withou
 });
 
 
-test('review v6 separates team roster states, selector colors and covers every saved quote with matching models',async({page},info)=>{
+test('review v7 separates roster states, market groups and matching segment controls',async({page},info)=>{
  const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
  if(info.project.name==='chromium')await page.setViewportSize({width:1760,height:1100});
  await page.goto('file:///'+process.cwd().replaceAll('\\','/')+'/docs/per100/match-center-roster-review.html');
@@ -1145,26 +1145,41 @@ test('review v6 separates team roster states, selector colors and covers every s
  await page.evaluate(saved=>(window as any).eval(`ROSTER_SOURCE.home.lineup_type=${JSON.stringify(saved)};renderRosterStatus()`),savedStatus);
  await page.screenshot({path:`reports/mockup-v6-roster-${info.project.name}.png`,fullPage:false});
  await page.getByRole('button',{name:'Линия БК',exact:true}).click();
- const actual=await page.locator('[data-quote-index]').evaluateAll(els=>els.map(e=>Number(e.getAttribute('data-quote-index'))).sort((a,b)=>a-b));
- const expected=await page.evaluate(()=>(window as any).eval(`MARKETS.data.rows.map((q,i)=>({q,i})).filter(({q})=>Number.isFinite(q.odds)&&q.odds>1).map(({i})=>i)`));
- expect(actual).toEqual(expected);expect(new Set(actual).size).toBe(actual.length);
+ const actual:number[]=[];
+ for(const key of ['main','periods','props','players']){await page.locator(`[data-market-tab=${key}]`).click();actual.push(...await page.locator('[data-quote-index]').evaluateAll(els=>els.map(e=>Number(e.getAttribute('data-quote-index')))));}
+ actual.sort((a,b)=>a-b);
+ const expected=await page.evaluate(()=>(window as any).eval(`MARKETS.data.rows.map((q,i)=>({q,i})).filter(({q})=>Number.isFinite(q.odds)&&q.odds>1&&!q.market.endsWith('_handicap_raw')).map(({i})=>i)`));
+ expect(actual).toEqual(expected);expect(new Set(actual).size).toBe(actual.length);expect(actual.length).toBe(54);
+ await expect(page.locator('#market-body')).toContainText('котировки на показатели игроков не сохранены');
+ await expect(page.locator('#market-body .quote-table')).toHaveCount(0);
+ await page.locator('[data-market-tab=main]').click();
  await expect(page.locator('nav.tabs [data-tab=models]')).toHaveCount(0);
  const total=page.locator('[data-market=total][data-period=FT]');
  await expect(total.locator('td').nth(4)).toContainText('227.6');await expect(total.locator('td').nth(5)).toContainText('229.2');await expect(total.locator('td').nth(6)).toContainText('238.0');
+ await page.locator('[data-market-tab=props]').click();
  await expect(page.locator('[data-market="2-Points_total"] td').last()).toContainText('57.9');
  await expect(page.locator('[data-market="3-Points_total"] td').last()).toContainText('25.9');
  await expect(page.locator('[data-market="Rebounds_total"] td').last()).toHaveText('—');
- await expect(page.locator('[data-market="2-Points_handicap_raw"] td').nth(4)).toHaveText('—');
+ await expect(page.locator('[data-market$="handicap_raw"]')).toHaveCount(0);await expect(page.locator('#market-body')).not.toContainText('M1 / M2 / M4 — сохранённый расчёт');
  expect((await page.locator('.quote-coverage').allTextContents()).filter(t=>t.includes('/')).every(t=>!/\/[3-9]\b/.test(t))).toBe(true); // This NBA regular-season sample has only 2 games; never use the saved mixed 7-game shooting ladder.
- await page.getByRole('group',{name:'Покрытие рынков',exact:true}).getByRole('button',{name:'L5',exact:true}).click();await expect(page.locator('[data-quote-index]')).toHaveCount(actual.length);
+ await page.getByRole('group',{name:'Покрытие рынков',exact:true}).getByRole('button',{name:'L5',exact:true}).click();await expect(page.locator('[data-quote-index]')).toHaveCount(24);
  await page.screenshot({path:`reports/mockup-v6-markets-${info.project.name}.png`,fullPage:false});
- await page.getByRole('button',{name:'Отрезки',exact:true}).click();await expect(page.locator('#segment-window')).toHaveCount(0);
- const intervals=page.locator('#segment-intervals button');await expect(intervals.first()).toBeVisible();await intervals.last().click();
+ await page.getByRole('button',{name:'Отрезки',exact:true}).click();await expect(page.locator('#segment-window')).toHaveCount(0);await expect(page.locator('#segment-intervals')).toHaveCount(0);
+ await expect(page.locator('#segments > .row > h2')).toHaveCount(0);await expect(page.locator('#segment-score')).toHaveCount(0);
+ await expect(page.locator('#segment-filters .filter-row')).toHaveCount(4);
+ const rows=page.locator('.segment-table tbody tr');await rows.last().locator('td').nth(2).click();
  const state=await page.evaluate(()=>(window as any).eval(`({name:selectedSegment,pf:visibleSegments().find(r=>r.name===selectedSegment).for.display.points.value})`));
  await expect(page.locator('.segment-table tr.selected button')).toHaveAttribute('data-segment',state.name);
- await expect(page.locator('#segment-score b').first()).toHaveText(state.pf==null?'—':state.pf.toFixed(1));
- await expect(page.locator('#segment-body .compare-bars')).toHaveCount(9);
- expect(await activeColor('#segment-intervals button.active')).not.toBe(await activeColor('.mode-bar button.active'));
- await page.screenshot({path:`reports/mockup-v6-segments-${info.project.name}.png`,fullPage:false});
+ await expect(page.locator('#segment-body .metric-group').first().locator('tbody tr').first().locator('td').nth(1)).toHaveText(state.pf==null?'—':state.pf.toFixed(1));
+ await expect(page.locator('#segment-body .compare-bars')).toHaveCount(10);
+ expect(await page.locator('#segment-body .compare-bars i').first().evaluate(el=>getComputedStyle(el).height)).toBe('10px');
+ expect(await activeColor('#segment-filters button.active >> nth=0')).not.toBe(await activeColor('.mode-bar button.active'));
+ await page.screenshot({path:`reports/mockup-v7-segments-${info.project.name}.png`,fullPage:false});
+ await page.getByRole('group',{name:'Тип отрезков',exact:true}).getByRole('button',{name:'Игроки',exact:true}).click();
+ await expect(page.locator('#personal-controls .filter-row')).toHaveCount(4);await expect(page.locator('#personal-interval')).toHaveCount(0);
+ await expect(page.locator('#personal-body .compare-bars')).toHaveCount(8);await expect(page.locator('#personal-body')).toContainText('Эффективность');
+ await expect(page.locator('[data-segment-view=team] svg')).toBeAttached();await expect(page.locator('[data-segment-view=personal] svg')).toBeVisible();
+ expect(await activeColor('[data-segment-view=personal]')).not.toBe(await activeColor('#personal-controls button.active >> nth=0'));
+ await page.screenshot({path:`reports/mockup-v7-personal-${info.project.name}.png`,fullPage:false});
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);expect(errors).toEqual([]);
 });
