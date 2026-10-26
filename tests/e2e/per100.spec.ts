@@ -1050,7 +1050,7 @@ test('roster review mockup uses real stints, separated models and readable segme
  }
  await page.getByRole('button',{name:'Q2',exact:true}).click();
  const names=await page.locator('.segment-table tbody tr td:first-child').allTextContents();expect(names.every(n=>n.startsWith('Q2'))).toBe(true);
- await page.locator('.segment-table tbody tr').last().locator('td').nth(2).click();await expect(page.locator('#selected-segment')).toContainText('Q2');
+ await page.locator('.segment-table tbody tr').last().locator('td').nth(2).click();await expect(page.locator('#selected-segment')).toContainText('Выбранный отрезок: Q2');
  await page.getByRole('button',{name:'Состав и сценарий',exact:true}).click();
  for(const toggle of await page.locator('#teams .team-panel').first().getByRole('switch').all())if(await toggle.getAttribute('aria-checked')==='true')await toggle.click();
  await expect(page.locator('#match-forecast-result')).toContainText('недостаточно полных данных');
@@ -1177,6 +1177,7 @@ test('review v7 separates roster states, market groups and matching segment cont
  await page.screenshot({path:`reports/mockup-v7-segments-${info.project.name}.png`,fullPage:false});
  await page.getByRole('group',{name:'Тип отрезков',exact:true}).getByRole('button',{name:'Игроки',exact:true}).click();
  await expect(page.locator('#personal-controls .filter-row')).toHaveCount(4);await expect(page.locator('#personal-interval')).toHaveCount(0);
+ await expect(page.locator('.personal-player-row #personal-player')).toBeVisible();await expect(page.locator('.personal-player-row h3')).toHaveText('Zach LaVine');await expect(page.locator('#personal-body .selected-segment')).toContainText('Выбранный отрезок:');
  await expect(page.locator('#personal-body .compare-bars')).toHaveCount(8);await expect(page.locator('#personal-body')).toContainText('Эффективность');
  await expect(page.locator('[data-segment-view=team] svg')).toBeAttached();await expect(page.locator('[data-segment-view=personal] svg')).toBeVisible();
  expect(await activeColor('[data-segment-view=personal]')).not.toBe(await activeColor('#personal-controls button.active >> nth=0'));
