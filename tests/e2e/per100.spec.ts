@@ -955,7 +955,8 @@ test('roster review mockup uses real stints, separated models and readable segme
   await expect(header.locator('[data-result="away-handicap"]')).toHaveText(sign(home-away));
  };
  await assertHeader();
- await expect(page.locator('.match-heading .result')).toHaveText('ФАКТ112 : 123');
+ await expect(page.locator('.unified-top')).toContainText('Sacramento Kings');
+ await expect(page.locator('.match-forecast')).not.toContainText('→');
  await expect(page.locator('#teams')).not.toContainText('PBP · AS-OF');
  await expect(page.locator('#teams')).not.toContainText('Season · Overall');
  await expect(page.locator('#teams .roster').first().getByRole('columnheader',{name:'ON ORtg / DRtg',exact:true})).toBeVisible();
@@ -970,15 +971,59 @@ test('roster review mockup uses real stints, separated models and readable segme
  await page.getByRole('switch',{name:'Sacramento Kings: Keegan Murray',exact:true}).click();
  await page.getByRole('switch',{name:'Sacramento Kings: Alex Karaban',exact:true}).click();
  await assertHeader();
- await page.locator('.match-forecast details summary').click();await expect(page.locator('#match-forecast-formula')).toContainText('Средний рейтинг лиги');
- await page.screenshot({path:`reports/match-header-v3-formula-${info.project.name}.png`,fullPage:false});
- await page.locator('.match-forecast details summary').click();
- await page.getByRole('button',{name:'Модель M2',exact:true}).click();
+ if(info.project.name==='chromium')await page.getByRole('button',{name:'Подстановка чисел',exact:true}).hover();else await page.getByRole('button',{name:'Подстановка чисел',exact:true}).click();
+ await expect(page.getByRole('tooltip')).toContainText('Калибровка');
+ await page.screenshot({path:`reports/match-header-v4-tooltip-${info.project.name}.png`,fullPage:false});
+ await page.keyboard.press('Escape');await expect(page.getByRole('tooltip')).not.toBeVisible();
+ await page.getByRole('button',{name:'M2',exact:true}).click();
  await page.getByRole('button',{name:'Модели',exact:true}).click();await expect(page.locator('#model-result .model-score')).toBeVisible();
  for(const [index,key] of ['home','away','total'].entries())await expect(page.locator(`#match-forecast-result [data-result="${key}"]`)).toHaveText(await page.locator('#model-result .model-score b').nth(index).innerText());
- await page.getByRole('button',{name:'По составу · отрезки',exact:true}).click();await assertHeader();
+ await page.getByRole('button',{name:'Расчёт по составу',exact:true}).click();await assertHeader();
  await page.getByRole('button',{name:'Состав и сценарий',exact:true}).click();
- await page.screenshot({path:`reports/match-header-v3-${info.project.name}.png`,fullPage:false});
+ await page.screenshot({path:`reports/match-header-v4-${info.project.name}.png`,fullPage:false});
+ await expect(page.locator('#roster-heading')).toContainText('Ростер: Подтверждён');
+ await expect(page.locator('#roster-heading')).toContainText('Изменён вручную');
+ await page.getByRole('button',{name:'M4',exact:true}).click();
+ await expect(page.locator('#match-forecast-result')).toContainText('полный перерасчёт M4 пока не подключён');
+ await expect(page.locator('#match-forecast-result [data-result="home"]')).toHaveCount(0);
+ await page.getByRole('button',{name:'Вернуть состав из БД',exact:true}).click();
+ await expect(page.locator('#match-forecast-result [data-result="home"]')).toHaveText('115.9');
+ await expect(page.locator('#match-forecast-result [data-result="away"]')).toHaveText('122.1');
+ await expect(page.locator('#match-forecast-result [data-result="total"]')).toHaveText('238.0');
+ await expect(page.locator('#match-forecast-result .market-tile.total .market-pick')).toContainText('OVER 235.5');
+ await expect(page.locator('#match-forecast-result .market-tile.spread .market-pick')).toContainText('Memphis Grizzlies -3.5');
+ await page.screenshot({path:`reports/match-header-v4-m4-${info.project.name}.png`,fullPage:false});
+ await page.getByRole('button',{name:'Финальный счёт',exact:true}).click();
+ await expect(page.locator('#match-forecast-result [data-result="home"]')).toHaveText('112');
+ await expect(page.locator('#match-forecast-result [data-result="away"]')).toHaveText('123');
+ await expect(page.locator('#match-forecast-result [data-result="total"]')).toHaveText('235');
+ await expect(page.locator('#match-forecast-result [data-result="margin"]')).toHaveText('-11.0');
+ await expect(page.locator('#match-forecast-result .market-pick')).toHaveCount(0); // Final scores cannot produce pregame picks.
+ await page.screenshot({path:`reports/match-header-v4-final-${info.project.name}.png`,fullPage:false});
+ await page.getByRole('button',{name:'Расчёт по составу',exact:true}).click();await assertHeader();
+ const directions=await page.evaluate(()=>(window as any).eval(`(()=>{
+  const q=(side,line,odds)=>({side,line,odds});return {
+   over:totalDirection(101,[q('OVER',100,1.9),q('UNDER',100,1.9)]),
+   under:totalDirection(99,[q('OVER',100,1.9),q('UNDER',100,1.9)]),
+   push:totalDirection(100,[q('OVER',100,1.9),q('UNDER',100,1.9)]),
+   missing:totalDirection(null,[q('OVER',100,1.9)]),
+   noLine:totalDirection(100,[q('OVER',null,1.9)]),
+   noOdds:totalDirection(101,[q('OVER',100,null)]),
+   away:spreadDirection(-9.5,[q('HOME',3.5,1.9),q('AWAY',-3.5,1.9)]),
+   home:spreadDirection(9.5,[q('HOME',-3.5,1.9),q('AWAY',3.5,1.9)]),
+   spreadPush:spreadDirection(3.5,[q('HOME',-3.5,1.9),q('AWAY',3.5,1.9)])
+  }})()`));
+ expect(directions.over.side).toBe('OVER');expect(directions.over.edge).toBe(1);
+ expect(directions.under.side).toBe('UNDER');expect(directions.under.edge).toBe(1);
+ expect(directions.push.state).toBe('pass');expect(directions.spreadPush.state).toBe('pass');
+ for(const key of ['missing','noLine','noOdds'])expect(directions[key].state).toBe('missing');
+ expect(directions.away.teamSide).toBe('away');expect(directions.away.edge).toBe(6);
+ expect(directions.home.teamSide).toBe('home');expect(directions.home.edge).toBe(6);
+ const statuses=await page.evaluate(()=>(window as any).eval(`(()=>{const saved=structuredClone(ROSTER_SOURCE);
+  ROSTER_SOURCE.home.lineup_type='expected';ROSTER_SOURCE.away.lineup_type='expected';const expected=rosterStatus();
+  ROSTER_SOURCE.home.lineup_type='confirmed';ROSTER_SOURCE.away.lineup_type='confirmed';const confirmed=rosterStatus();
+  ROSTER_SOURCE.home=null;const unknown=rosterStatus();Object.assign(ROSTER_SOURCE,saved);return {expected,confirmed,unknown}})()`));
+ expect(statuses.expected.label).toBe('Предварительный');expect(statuses.confirmed.label).toBe('Подтверждён');expect(statuses.unknown.label).toBe('Неизвестен');
  await page.getByRole('button',{name:'Линия БК',exact:true}).click();await expect(page.locator('#market-body')).toContainText('235.5');
  await page.getByRole('button',{name:'Отрезки',exact:true}).click();
  await expect(page.locator('#segment-filters .filter-row')).toHaveCount(3);
@@ -1010,6 +1055,6 @@ test('roster review mockup uses real stints, separated models and readable segme
  for(const toggle of await page.locator('#teams .team-panel').first().getByRole('switch').all())if(await toggle.getAttribute('aria-checked')==='true')await toggle.click();
  await expect(page.locator('#match-forecast-result')).toContainText('недостаточно полных данных');
  await expect(page.locator('#match-forecast-result [data-result="home"]')).toHaveCount(0);
- await expect(page.locator('.match-heading .result')).toHaveText('ФАКТ112 : 123');
+ await expect(page.locator('#roster-heading')).toContainText('Подтверждён');
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);expect(errors).toEqual([]);
 });
