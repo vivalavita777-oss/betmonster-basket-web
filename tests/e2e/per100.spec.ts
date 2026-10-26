@@ -864,3 +864,41 @@ test('NBA Team Form official Season L5 L10 and venue remain independent from PBP
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  expect(errors).toEqual([]);expect(failures).toEqual([]);
 });
+
+
+test('league menu opens independent NBA ACB NBL and EuroLeague calendars without service banners',async({page},info)=>{
+ test.setTimeout(180000);
+ const errors:string[]=[];const failures:string[]=[];
+ page.on('pageerror',e=>errors.push(e.message));
+ page.on('response',r=>{if(r.url().includes('/api/backend/api/v2/')&&r.status()>=500)failures.push(`${r.status()} ${r.url()}`)});
+ await page.goto('/schedule?lang=en');
+ await expect(page.getByLabel('Language')).toHaveValue('en');
+ const nav=page.locator('.per100 .nav');
+ await expect(nav.getByRole('button',{name:'Serie A',exact:true})).toHaveCount(0);
+ await expect(nav.getByRole('button',{name:'BBL',exact:true})).toHaveCount(0);
+ await expect(page.locator('.demo-ribbon')).toHaveCount(0);
+ await expect(page.locator('footer')).not.toContainText('Official BX');
+ for(const [label,slug] of [['NBA','nba'],['ACB Liga','acb-liga'],['NBL','nbl'],['EuroLeague','euroleague']]){
+  await nav.getByRole('button',{name:label,exact:true}).click();
+  await expect(page).toHaveURL(new RegExp(`/leagues/${slug}$`));
+  await expect(page.getByLabel('League',{exact:true})).toHaveValue(slug);
+  await expect(page.getByLabel('Season',{exact:true})).toHaveValue('');
+  await expect(nav.getByRole('button',{name:label,exact:true})).toHaveClass('active');
+  await expect(nav.locator('button.active')).toHaveCount(1);
+  const today=await page.evaluate(()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`});
+  await expect(page.getByLabel('Date',{exact:true})).toHaveValue(today);
+  await waitForSchedule(page);
+  const timezone=await page.evaluate(()=>Intl.DateTimeFormat().resolvedOptions().timeZone);
+  await expectScheduleMatchesApi(page,today,timezone,'auto',{league:slug});
+  await expect(page.locator('.demo-ribbon')).toHaveCount(0);
+ }
+ await page.goto('/leagues/euroleague/2027?lang=ru');await waitForSchedule(page);
+ await expect(page.getByLabel('League',{exact:true})).toHaveValue('euroleague');
+ await expect(page.getByLabel('Season',{exact:true})).toHaveValue('2027');
+ await page.goto('/leagues/acb?lang=ru');await waitForSchedule(page);
+ await expect(page.getByLabel('League',{exact:true})).toHaveValue('acb-liga');
+ await page.mouse.move(0,0);
+ await page.screenshot({path:`${screenshots}/league-menu-calendar-${info.project.name}.png`,fullPage:true});
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ expect(errors).toEqual([]);expect(failures).toEqual([]);
+});

@@ -40,12 +40,12 @@ function gameCardStatus(game:ScheduleGame,t:(ru:string,en:string)=>string){
  return game.has_game_flow_v2?`Game Flow V2${game.publication_status&&game.publication_status!=='PUBLISHED_VERIFIED'?' · '+game.publication_status:''}`:t('Game Flow пока недоступен','Game Flow not available yet');
 }
 
-export function Schedule({initialSeason,leaguePage=false}:{initialSeason?:string;leaguePage?:boolean}){
+export function Schedule({initialSeason,initialLeague,leaguePage=false}:{initialSeason?:string;initialLeague?:string;leaguePage?:boolean}){
  const {lang,t}=useLocale();
  const [leagues,setLeagues]=useState<League[]>([]);
  const [leaguesError,setLeaguesError]=useState('');
  const [leaguesLoaded,setLeaguesLoaded]=useState(false);
- const [league,setLeague]=useState(leaguePage?'euroleague':'');
+ const [league,setLeague]=useState(initialLeague||(leaguePage?'euroleague':''));
  const [season,setSeason]=useState(initialSeason||'');
  const [date,setDate]=useState('');
  const [timezone,setTimezone]=useState('');
@@ -138,7 +138,8 @@ export function Schedule({initialSeason,leaguePage=false}:{initialSeason?:string
   resetPagination();
  };
  const changeDateBy=(days:number)=>changeDate(addCalendarDays(date,days));
- const heading=leaguePage?(selectedLeague?.name||'EuroLeague'):t('Расписание','Schedule');
+ const leagueName=selectedLeague?.name||({euroleague:'EuroLeague',nba:'NBA','acb-liga':'ACB Liga',nbl:'NBL'} as Record<string,string>)[league]||league;
+ const heading=leaguePage&&league?leagueName:t('Расписание','Schedule');
 
  const renderCard=(game:ScheduleGame)=>{
   const calculation=game.calculation?.variants.find(v=>v.stage===game.calculation?.selected_stage);
@@ -163,7 +164,7 @@ export function Schedule({initialSeason,leaguePage=false}:{initialSeason?:string
 
  return <>
   <div className="header">
-   <div><span className="eyebrow">PER100 / {leaguePage?(selectedLeague?.name||'EuroLeague'):t('Баскетбол','Basketball')}</span><h1>{heading}</h1><p>{t('Официальный счёт · время в вашем часовом поясе','Official score · times in your timezone')}{timezone?` · ${timezone}`:''}</p></div>
+   <div><span className="eyebrow">PER100 / {leaguePage&&league?leagueName:t('Баскетбол','Basketball')}</span><h1>{heading}</h1><p>{t('Официальный счёт · время в вашем часовом поясе','Official score · times in your timezone')}{timezone?` · ${timezone}`:''}</p></div>
    <div className="filters">
     <label>{t('Лига','League')} <select aria-label="League" value={league} onChange={event=>{setLeague(event.target.value);setSeason('');resetPagination()}}><option value="">{t('Все лиги','All leagues')}</option>{leagues.map(item=><option key={`${item.league_id}:${item.slug}`} value={item.slug}>{item.name}</option>)}</select></label>
     <label>{t('Сезон','Season')} <select aria-label="Season" value={season} onChange={event=>{setSeason(event.target.value);resetPagination()}}><option value="">{t('Все сезоны','All seasons')}</option>{seasonOptions.map(value=><option key={value} value={value}>{value}</option>)}</select></label>
