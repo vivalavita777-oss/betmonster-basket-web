@@ -1222,10 +1222,25 @@ test('local review supports ACB NBL and preserves EuroLeague Flow canaries',asyn
  test.setTimeout(240000);const errors:string[]=[],failures:string[]=[];page.on('pageerror',e=>errors.push(e.message));page.on('response',r=>{if(r.url().includes('/api/backend/api/v2/')&&r.status()>=400)failures.push(r.status()+' '+r.url())});
  if(info.project.name==='chromium')await page.setViewportSize({width:1760,height:1100});
  for(const [league,id] of [['acb-liga','105405'],['nbl','330000034'],['euroleague','52'],['euroleague','45'],['euroleague','9']]){
-  await page.goto(`/games/${league}/2027/${id}?lang=ru`);await expect(page.getByTestId('match-review')).toBeVisible({timeout:60000});await expect(page.locator('.roster tbody tr').first()).toBeVisible({timeout:60000});
+  const playerResponse=page.waitForResponse(r=>r.url().includes(`/games/${league}/2027/${id}/players?window=season&side=all`),{timeout:60000});
+  await page.goto(`/games/${league}/2027/${id}?lang=ru`);await expect(page.getByTestId('match-review')).toBeVisible({timeout:60000});const response=await playerResponse;expect(response.status()).toBe(200);const players=await response.json();
+  if(Object.values(players.data.teams).some((team:any)=>team.players.some((p:any)=>p.gp>0)))await expect(page.locator('.roster tbody tr').first()).toBeVisible();else await expect(page.locator('.roster tbody tr')).toHaveCount(0);
   if(league==='euroleague'){await page.getByRole('tab',{name:'Game Flow',exact:true}).click();await expect(page.getByRole('heading',{name:'Game Flow',exact:true})).toBeVisible();await expect(page.locator('.per100-flow-chart')).toBeVisible({timeout:60000});}
   else{await page.getByRole('tab',{name:'Отрезки',exact:true}).click();await expect(page.locator('.segment-table')).toBeVisible({timeout:60000});await expect(page.locator('.segment-summary .metric-group')).toHaveCount(4);await page.screenshot({path:`reports/integrated-v10-${league}-${info.project.name}.png`,fullPage:false});}
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  }
  expect(errors).toEqual([]);expect(failures).toEqual([]);
+});
+
+
+test('integrated review keeps final player boxscores separate from pregame appearances',async({page})=>{
+ test.setTimeout(90000);
+ const summaryResponse=page.waitForResponse(r=>r.url().includes('/games/euroleague/2027/9/summary'));
+ const playerResponse=page.waitForResponse(r=>r.url().includes('/games/euroleague/2027/9/players?window=season&side=all'));
+ await page.goto('/games/euroleague/2027/9?lang=ru');const summary=await (await summaryResponse).json(),players=await (await playerResponse).json();
+ await page.getByRole('tab',{name:'Игроки подробно',exact:true}).click();
+ await page.getByRole('group',{name:'Статистика игроков',exact:true}).getByRole('button',{name:'Итоговая статистика',exact:true}).click();
+ await expect(page.locator('.full-table tbody tr')).toHaveCount(Object.values(players.data.teams).reduce((n:number,t:any)=>n+t.game_players.length,0));
+ await page.getByRole('group',{name:'Расчёт матча',exact:true}).getByRole('button',{name:'Финальный счёт',exact:true}).click();
+ await expect(page.locator('[data-result=home]')).toHaveText(String(summary.game.home_score));await expect(page.locator('.market-pick')).toHaveCount(0);
 });
