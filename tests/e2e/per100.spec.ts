@@ -935,16 +935,46 @@ test('Edey roster audit shows points equivalent and restores the full sample',as
 
 test('roster review mockup uses real stints, separated models and readable segments',async({page},info)=>{
  const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
+ if(info.project.name==='chromium')await page.setViewportSize({width:1760,height:1000});
  await page.goto('file:///'+process.cwd().replaceAll('\\','/')+'/docs/per100/match-center-roster-review.html');
  await expect(page.locator('#impact-away')).toContainText('97.4');
- await page.screenshot({path:`reports/roster-review-${info.project.name}.png`,fullPage:false});
+ await expect(page.locator('#teams')).not.toContainText('PBP · AS-OF');
+ await expect(page.locator('#teams')).not.toContainText('Season · Overall');
+ await expect(page.locator('#teams .roster').first().getByRole('columnheader',{name:'ON ORtg / DRtg',exact:true})).toBeVisible();
+ await expect(page.locator('#teams .roster').first().getByRole('columnheader',{name:'OFF ORtg / DRtg',exact:true})).toBeAttached();
+ await expect(page.locator('#teams .roster').first().locator('tbody tr').filter({hasText:'Zach LaVine'}).locator('td').nth(1)).toHaveText('Стартер');
+ await page.screenshot({path:`reports/roster-review-v2-${info.project.name}.png`,fullPage:false});
  await page.getByRole('button',{name:'Включить всех',exact:true}).click();await expect(page.locator('#impact-away')).toContainText('115.3');
+ await expect(page.locator('#impact-away .impact-title')).toContainText('Все игроки разрешены');
  await page.getByRole('switch',{name:'Memphis Grizzlies: Zach Edey',exact:true}).click();
- await expect(page.locator('#impact-away')).toContainText('102.0');await expect(page.locator('#impact-away')).toContainText('120.2');
+ await expect(page.locator('#impact-away .point-for')).toContainText('102.0');await expect(page.locator('#impact-away .point-against')).toContainText('120.2');
  await page.getByRole('button',{name:'Модели',exact:true}).click();await expect(page.locator('#model-result .model-score')).toBeVisible();
- await page.getByRole('button',{name:'Отрезки',exact:true}).click();await expect(page.getByRole('heading',{name:'Броски · забито / попытки за игру'})).toBeVisible();
- await page.getByRole('button',{name:'Q2',exact:true}).click();await expect(page.getByLabel('Интервал')).toHaveValue('Q2:0-300');
- await page.getByLabel('Команда отрезков').selectOption('home');
- await page.screenshot({path:`reports/roster-segments-review-${info.project.name}.png`,fullPage:false});
+ await page.getByRole('button',{name:'Линия БК',exact:true}).click();await expect(page.locator('#market-body')).toContainText('235.5');
+ await page.getByRole('button',{name:'Отрезки',exact:true}).click();
+ await expect(page.locator('#segment-filters .filter-row')).toHaveCount(3);
+ await expect(page.getByRole('heading',{name:'Броски · забито / попытки',exact:true})).toBeVisible();
+ await expect(page.locator('#segment-body')).not.toContainText('Ассисты');
+ await expect(page.locator('#segment-table')).toContainText('AST');
+ await page.screenshot({path:`reports/segments-review-v2-${info.project.name}.png`,fullPage:false});
+ // Exercise every stored API slice; no stale team/window/venue/width is displayed.
+ for(const team of ['Sacramento Kings','Memphis Grizzlies']){
+  await page.getByRole('group',{name:'Команда',exact:true}).getByRole('button',{name:team,exact:true}).click();
+  for(const window of ['Season','L5','L10']){
+   await page.getByRole('group',{name:'Выборка',exact:true}).getByRole('button',{name:window,exact:true}).click();
+   for(const venue of ['Overall','Home','Away']){
+    await page.getByRole('group',{name:'Площадка',exact:true}).getByRole('button',{name:venue,exact:true}).click();
+    for(const width of ['Четверть','5:00','3:20','2:00']){
+     await page.getByRole('group',{name:'Размер отрезка',exact:true}).getByRole('button',{name:width,exact:true}).click();
+     const expected=await page.evaluate(()=>{const d=(window as any).eval('segData()');return {count:d.rows.length,pf:d.rows[0].for.display.points.value,n:d.rows[0].for.display.points.games_used,opp:d.rows[0].against.display.points.games_used};});
+     await expect(page.locator('.segment-table tbody tr')).toHaveCount(expected.count);
+     await expect(page.locator('.segment-table tbody tr').first().locator('td').nth(2)).toHaveText(expected.pf==null?'—':expected.pf.toFixed(2));
+     await expect(page.locator('.segment-table tbody tr').first().locator('td').nth(1)).toHaveText(`${expected.n}/${expected.opp}`);
+    }
+   }
+  }
+ }
+ await page.getByRole('button',{name:'Q2',exact:true}).click();
+ const names=await page.locator('.segment-table tbody tr td:first-child').allTextContents();expect(names.every(n=>n.startsWith('Q2'))).toBe(true);
+ await page.locator('.segment-table tbody tr').last().locator('td').nth(2).click();expect(await page.getByLabel('Интервал').inputValue()).toContain('Q2');
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);expect(errors).toEqual([]);
 });
