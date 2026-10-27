@@ -1262,7 +1262,7 @@ test('release branding directories final quarters and segment explanations use r
  const headings=page.locator('.segment-table th');await expect(headings).toContainText(['Segment','N Team/Opp','PF / G','PA / G','Total','PPP','2PM / 2PA','2PT%','3PM / 3PA','3PT%','Sec/Poss','TOV','OREB','DREB','Fouls']);
  expect(await headings.evaluateAll(nodes=>nodes.every(n=>n.querySelector('button[title]')?.getAttribute('title')))).toBe(true);
  const row=page.locator('.segment-table tbody tr').first();const pf=Number(await row.locator('td').nth(2).innerText()),pa=Number(await row.locator('td').nth(3).innerText());expect(Number(await row.locator('td').nth(4).innerText())).toBeCloseTo(pf+pa,1);
- const teamChoice=page.getByRole('group',{name:'Команда отрезков',exact:true}).getByRole('button',{pressed:true});expect(await teamChoice.evaluate(el=>getComputedStyle(el).backgroundColor)).toBe('rgb(141, 54, 225)');
+ const teamChoice=page.getByRole('group',{name:'Команда отрезков',exact:true}).getByRole('button',{pressed:true});expect(await teamChoice.evaluate(el=>getComputedStyle(el).backgroundColor)).toBe(await page.locator('nav.tabs button.active').evaluate(el=>getComputedStyle(el).backgroundColor));
  await page.screenshot({path:`reports/branding-segments-${info.project.name}.png`,fullPage:false});
  await page.getByRole('group',{name:'Тип отрезков',exact:true}).getByRole('button',{name:'Игроки',exact:true}).click();await expect(page.locator('.personal-table tbody tr').first()).toBeVisible({timeout:60000});
  expect(await page.locator('.personal-table tbody tr').first().locator('td').nth(1).innerText()).toMatch(/^(?:\d+\.\d{2}|—) \/ (?:\d+\.\d{2}|—)$/);
@@ -1280,4 +1280,23 @@ test('release branding directories final quarters and segment explanations use r
  await page.screenshot({path:`reports/branding-directory-${info.project.name}.png`,fullPage:false});
  await page.locator('.nav').getByRole('button',{name:/NBA/}).click();await expect(page.locator('.league-dropdown')).toBeVisible();await expect(page.locator('.league-dropdown a')).toHaveText(['Расписание','Команды','Игроки']);await page.keyboard.press('Escape');await expect(page.locator('.league-dropdown')).toHaveCount(0);
  expect(await page.locator('img.team-logo').evaluateAll(nodes=>nodes.every((n:any)=>n.complete&&n.naturalWidth>0))).toBe(true);expect(errors).toEqual([]);expect(failures).toEqual([]);
+});
+
+
+test('rosters fit their panels and segment team choice matches the green match tabs',async({page},info)=>{
+ test.setTimeout(120000);const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
+ for(const width of (info.project.name==='mobile'?[360,393]:[1280,1440,1760])){
+  await page.setViewportSize({width,height:1050});await page.goto('/games/nba/2027/0022600118?lang=en');
+  await expect(page.locator('.roster tbody tr').first()).toBeVisible({timeout:60000});
+  const fits=await page.locator('.roster').evaluateAll(tables=>tables.map(table=>({table:table.scrollWidth,width:table.clientWidth,wrap:table.parentElement!.scrollWidth,available:table.parentElement!.clientWidth,ratings:[...table.querySelectorAll('td:nth-child(7),td:nth-child(8)')].every(cell=>cell.scrollWidth<=cell.clientWidth+1)})));
+  expect(fits.every(t=>t.table<=t.width+1&&t.wrap<=t.available+1&&t.ratings)).toBe(true);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ }
+ await page.locator('.roster').first().screenshot({path:`reports/compact-rosters-${info.project.name}.png`});
+ await page.getByRole('tab',{name:'Segments',exact:true}).click();
+ const selected=page.getByRole('group',{name:'Segment team',exact:true}).getByRole('button',{pressed:true});
+ expect(await selected.evaluate(el=>getComputedStyle(el).backgroundColor)).toBe(await page.locator('nav.tabs button.active').evaluate(el=>getComputedStyle(el).backgroundColor));
+ await page.getByRole('group',{name:'Segment type',exact:true}).getByRole('button',{name:'Players',exact:true}).click();
+ expect(await selected.evaluate(el=>getComputedStyle(el).backgroundColor)).toBe(await page.locator('nav.tabs button.active').evaluate(el=>getComputedStyle(el).backgroundColor));
+ expect(errors).toEqual([]);
 });

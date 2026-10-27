@@ -523,7 +523,7 @@
 
 /* Team choice is distinct from sample / venue controls. */
 .review [data-testid=review-segment-filters] .team-selector button{font-size:14px;padding:8px 12px}
-.review [data-testid=review-segment-filters] .team-selector button.active{background:#8d36e1;border-color:#c08bff;color:#fff}
+.review [data-testid=review-segment-filters] .team-selector button.active{background:var(--lime);border-color:var(--lime);color:#142211}
 .review .final-quarters{display:block;font-size:14px;line-height:1.5;color:#bcd0e4;white-space:normal}
 .review .market-projection:has(.final-quarters){flex-wrap:wrap;align-items:baseline}
 .review .segment-table th .help{margin-left:4px;font-size:10px;min-width:16px;width:16px;height:16px}
@@ -532,3 +532,22 @@
 .review .match-guide h3{font-size:18px;margin:0 0 10px}
 .review .match-guide p{font-size:15px;line-height:1.65;color:#c4d6e7;margin:0}
 @media(max-width:780px){.review .match-guide{grid-template-columns:1fr}}
+
+/* Fit both roster tables to their panels rather than forcing a 760px canvas. */
+.per100 .mc-review table.roster{min-width:0;width:100%;table-layout:fixed}
+.per100 .mc-review .roster th,.per100 .mc-review .roster td{padding-left:2px;padding-right:2px}
+.per100 .mc-review .roster th:first-child,.per100 .mc-review .roster td:first-child{width:21%}
+.per100 .mc-review .roster th:nth-child(2){width:10%}
+.per100 .mc-review .roster th:nth-child(3){width:12%}
+.per100 .mc-review .roster th:nth-child(4){width:5%}
+.per100 .mc-review .roster th:nth-child(5),.per100 .mc-review .roster th:nth-child(6){width:7%}
+.per100 .mc-review .roster th:nth-child(7),.per100 .mc-review .roster th:nth-child(8){width:19%}
+.per100 .mc-review .roster td:nth-child(2),.per100 .mc-review .roster td:nth-child(7),.per100 .mc-review .roster td:nth-child(8){white-space:normal;overflow-wrap:anywhere}
+@media(max-width:780px){
+ .per100 .mc-review .roster th,.per100 .mc-review .roster td{font-size:12px;padding-left:1px;padding-right:1px}
+ .per100 .mc-review .roster th{font-size:10px;overflow-wrap:anywhere}
+ .per100 .mc-review .roster .player-name{font-size:12px;white-space:normal;overflow-wrap:anywhere}
+ .per100 .mc-review .roster .status{font-size:10px}
+ .per100 .mc-review .roster .switch{min-width:0;font-size:10px;gap:3px;padding:4px 3px}
+ .per100 .mc-review .roster .switch i{width:7px;height:7px}
+}
