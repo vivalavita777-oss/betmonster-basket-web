@@ -151,11 +151,11 @@ export function Schedule({initialSeason,initialLeague,leaguePage=false}:{initial
    <div className="game-top"><span>{formatGameDate(game.game_date,lang)} · {game.league}</span><span className={`tag ${game.status==='finished'?'green':game.status==='live'?'red':'gold'}`}>{game.status||'—'}</span></div>
    {[[game.home_team,game.home_score],[game.away_team,game.away_score]].map(([name,score],index)=>{
     const teamName=typeof name==='string'&&name?name:'—';
-    return <div key={index} className="game-team"><TeamLogo team={teamName} league={game.league_slug}/>{teamName}<span className="score">{score??(projected?(index===0?prediction?.home:prediction?.away):null)??'—'}</span></div>;
+    return <div key={index} className="game-team"><TeamLogo team={teamName} league={game.league_slug}/><span className="game-team-name">{teamName}</span><span className="score">{score??(projected?(index===0?prediction?.home:prediction?.away):null)??'—'}</span></div>;
    })}
    <div className="small">{Object.keys(game.team_home_q||{}).map(quarter=><span key={quarter} style={{marginRight:12}}>Q{quarter} {game.team_home_q?.[quarter]??'—'}:{game.team_away_q?.[quarter]??'—'}</span>)}</div>
    {projected&&<div className="small mc-schedule-projection">{t('Прогноз','Projection')} M2 · {calculation?.stage==='CONFIRMED'?t('Подтверждённый состав','Confirmed lineup'):t('Ожидаемый состав','Expected lineup')} · {t('Тотал','Total')} {prediction?.total??'—'}</div>}
-   <div className="game-foot"><span>#{game.game_id} · {gameCardStatus(game,t)}</span><span>{game.has_game_summary?t('Открыть матч →','View game →'):t('Скоро','Coming soon')}</span></div>
+   <div className="game-foot"><span>#{game.game_id} · {gameCardStatus(game,t)}</span><span className={game.has_game_summary?'game-open':'game-unavailable'}>{game.has_game_summary?t('Карточка матча →','Game card →'):t('Скоро','Coming soon')}</span></div>
   </>;
   const key=`${game.league_id}:${game.season}:${game.game_id}`;
   return game.has_game_summary
@@ -163,7 +163,7 @@ export function Schedule({initialSeason,initialLeague,leaguePage=false}:{initial
    :<div className="game" key={key} aria-disabled="true" title={t('Карточка матча ещё не подключена','Game summary is not connected yet')}>{content}</div>;
  };
 
- return <>
+ return <section className="schedule-page">
   <div className="header">
    <div><span className="eyebrow">PER100 / {leaguePage&&league?leagueName:t('Баскетбол','Basketball')}</span><h1>{heading}</h1><p>{t('Официальный счёт · время в вашем часовом поясе','Official score · times in your timezone')}{timezone?` · ${timezone}`:''}</p></div>
    <div className="filters">
@@ -194,5 +194,5 @@ export function Schedule({initialSeason,initialLeague,leaguePage=false}:{initial
    :<div className="schedule">{rows.map(renderCard)}</div>}
 
   <div className="filters" style={{marginTop:20}}><button className="btn" disabled={!offset} onClick={()=>setOffset(Math.max(0,offset-PAGE_SIZE))}>← {t('Назад','Previous')}</button><button className="btn" disabled={data?.next_offset==null} onClick={()=>setOffset(data!.next_offset!)}>{t('Далее','Next')} →</button></div>
- </>;
+ </section>;
 }

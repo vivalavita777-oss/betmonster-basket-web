@@ -39,9 +39,9 @@ function directoryProfileFetch(){
   return {ok:true,json:async()=>body};
  });vi.stubGlobal('fetch',fetcher);return fetcher;
 }
-it('team directory panels keep the selected away team and the explicit AS-OF target',async()=>{
+it('team directory panels keep the selected away team and use the inclusive through-game route',async()=>{
  const fetcher=directoryProfileFetch();render(<DirectoryProfile league="nba" season="2027" gameId="latest" teamName="Selected team"/>);
- await screen.findByTestId('team-form-away');expect(screen.queryByTestId('team-form-home')).toBeNull();expect(screen.getByTestId('directory-profile').getAttribute('data-asof-game')).toBe('latest');
+ await screen.findByTestId('team-form-away');expect(fetcher.mock.calls.some(([url])=>url.includes('/teams/nba/2027/Selected%20team/through/latest/team-form'))).toBe(true);expect(screen.queryByTestId('team-form-home')).toBeNull();expect(screen.getByTestId('directory-profile').getAttribute('data-asof-game')).toBe('latest');
  fireEvent.click(screen.getByRole('button',{name:'H2H'}));
  await waitFor(()=>expect(fetcher.mock.calls.some(([url])=>url.includes('team_side=away&venue=all&h2h=true'))).toBe(true));
  fireEvent.click(screen.getByRole('tab',{name:'Отрезки'}));
@@ -49,7 +49,7 @@ it('team directory panels keep the selected away team and the explicit AS-OF tar
  expect(screen.getByRole('group',{name:'Команда отрезков'}).querySelectorAll('button')).toHaveLength(1);
  expect(screen.queryByRole('button',{name:'Other team'})).toBeNull();
 });
-it('player directory never substitutes a different player when the selected AS-OF sample is absent',async()=>{
+it('player directory never substitutes a different player when the selected current sample is absent',async()=>{
  const fetcher=directoryProfileFetch(),change=vi.fn();render(<DirectoryProfile league="nba" season="2027" gameId="latest" teamName="Selected team" playerId="missing" playerName="New player" onPlayerChange={change}/>);
  const select=await screen.findByLabelText('Игрок по отрезкам');expect((select as HTMLSelectElement).value).toBe('missing');expect(document.querySelector('.personal-table')).toBeNull();
  fireEvent.change(select,{target:{value:'other'}});await screen.findAllByText('7.0');expect(change).toHaveBeenCalledWith('other');expect(document.querySelector('.personal-table')?.textContent).toContain('7.53 / 4.07');

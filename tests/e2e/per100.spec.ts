@@ -1302,23 +1302,26 @@ test('rosters fit their panels and segment team choice matches the green match t
 });
 
 
-test('league team profiles reuse AS-OF match panels and player pages show personal segments only',async({page},info)=>{
- test.setTimeout(300000);const errors:string[]=[],failures:string[]=[];page.on('pageerror',e=>errors.push(e.message));page.on('response',r=>{if(r.url().includes('/api/backend/api/v2/')&&r.status()>=400)failures.push(r.status()+' '+r.url())});
+for(const [league,name] of [['nba','Memphis Grizzlies'],['acb-liga','Girona'],['euroleague','Valencia'],['nbl','Sydney Kings']])test(`league profiles include the latest finished game: ${league}`,async({page},info)=>{
+ test.setTimeout(240000);const errors:string[]=[],failures:string[]=[];page.on('pageerror',e=>errors.push(e.message));page.on('response',r=>{if(r.url().includes('/api/backend/api/v2/')&&r.status()>=400)failures.push(r.status()+' '+r.url())});
  if(info.project.name==='chromium')await page.setViewportSize({width:1760,height:1100});
- for(const [league,name] of [['nba','Memphis Grizzlies'],['acb-liga','Girona'],['euroleague','Valencia'],['nbl','Sydney Kings']]){
   const d=await (await page.request.get(`/api/backend/api/v2/leagues/${league}/2027/directory?kind=teams&team=${encodeURIComponent(name)}`)).json(),team=d.teams[0];expect(team.asof_game_id).toBeTruthy();
-  const base=`/games/${league}/2027/${team.asof_game_id}`;const formResponse=page.waitForResponse(r=>r.url().includes(base+'/team-form'));
+  const base=`/teams/${league}/2027/${encodeURIComponent(name)}/through/${team.asof_game_id}`;const formResponse=page.waitForResponse(r=>r.url().includes(base+'/team-form'));
   await page.goto(`/leagues/${league}?view=teams&season=2027&team=${encodeURIComponent(name)}&lang=en`);
   const form=await (await formResponse).json();await expect(page.getByTestId('directory-profile')).toHaveAttribute('data-asof-game',team.asof_game_id);
   await expect(page.getByRole('tab',{name:'Team Form',exact:true})).toHaveAttribute('aria-selected','true');await expect(page.locator('[data-testid^=team-form-]')).toHaveCount(1);
-  expect(form.data.teams[team.asof_team_side].history.every((g:any)=>g.game_id!==team.asof_game_id)).toBe(true);await expect(page.locator('.directory-catalog')).toHaveCount(0);
+  expect(form.as_of.history_operator).toBe('<=');expect(form.data.teams[team.asof_team_side].history.some((g:any)=>g.game_id===team.asof_game_id)).toBe(true);const match=await(await page.request.get(`/api/backend/api/v2/games/${league}/2027/${team.asof_game_id}/team-form`)).json();expect(match.as_of.history_operator).toBe('<');expect(match.data.teams[team.asof_team_side].history.every((g:any)=>g.game_id!==team.asof_game_id)).toBe(true);await expect(page.locator('.directory-catalog')).toHaveCount(0);
   const responseWait=page.waitForResponse(r=>r.url().includes(base+'/segments?'));
   await page.getByRole('tab',{name:'Segments',exact:true}).click();const segments=await (await responseWait).json();expect(segments.data.team_side).toBe(team.asof_team_side);
   if(segments.available)await expect(page.locator('.segment-table')).toBeVisible();
   await expect(page.getByRole('group',{name:'Segment team',exact:true}).getByRole('button')).toHaveCount(1);await expect(page.getByRole('group',{name:'Segment team',exact:true})).toContainText(name);
   await page.getByRole('tab',{name:'Player details',exact:true}).click();await expect(page.locator('.recent-team')).toHaveCount(1,{timeout:60000});await expect(page.locator('.recent-team h3')).toHaveText(name);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
- }
+ expect(errors).toEqual([]);expect(failures).toEqual([]);
+});
+
+test('directory player sample switches without showing a team catalog',async({page},info)=>{
+ test.setTimeout(180000);const errors:string[]=[],failures:string[]=[];page.on('pageerror',e=>errors.push(e.message));page.on('response',r=>{if(r.url().includes('/api/backend/api/v2/')&&r.status()>=400)failures.push(r.status()+' '+r.url())});
  await page.goto('/leagues/nba?view=teams&season=2027&lang=en');await expect(page.locator('.directory-catalog tbody tr').first()).toBeVisible();
  for(const k of ['2PM/A','3PM/A','TOV'])await expect(page.locator('.directory-catalog').getByRole('columnheader',{name:k,exact:true})).toBeVisible();
  const sizes=await page.locator('.directory-catalog tbody tr').first().evaluate(row=>({name:parseFloat(getComputedStyle(row.querySelector('.directory-name')!).fontSize),metric:parseFloat(getComputedStyle(row.children[1]).fontSize)}));expect(sizes.name).toBeGreaterThan(sizes.metric);
@@ -1329,4 +1332,19 @@ test('league team profiles reuse AS-OF match panels and player pages show person
  const options=await select.locator('option').evaluateAll(nodes=>nodes.map((n:any)=>({id:n.value,name:n.textContent.split(' · ')[0]})));const other=options.find((p:any)=>p.id!=='1629660')!;await select.selectOption(other.id);
  await expect(page).toHaveURL(new RegExp('player='+other.id));await expect(page.locator('.directory-detail h2')).toContainText(other.name);await expect(page.getByRole('group',{name:'Segment sample',exact:true}).getByRole('button',{name:'L5',exact:true})).toHaveAttribute('aria-pressed','true');
  await page.screenshot({path:`reports/directory-profiles-${info.project.name}.png`,fullPage:false});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);expect(errors).toEqual([]);expect(failures).toEqual([]);
+});
+
+
+test('schedule keeps card typography with three equal desktop columns and a visible game link',async({page},info)=>{
+ test.setTimeout(180000);const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.goto('/schedule?lang=en');await selectScheduleDate(page,'2026-10-16');await page.locator('.pillbar').getByRole('button',{name:'All',exact:true}).click();await expect(page.locator('.schedule .game').first()).toBeVisible();
+ for(const [width,columns] of [[1760,3],[1440,3],[1100,2],[393,1]]){
+  await page.setViewportSize({width,height:1000});
+  const grid=await page.locator('.schedule').evaluate(el=>({cols:getComputedStyle(el).gridTemplateColumns.split(' ').length,width:el.clientWidth,cards:[...el.children].map(c=>c.getBoundingClientRect().width)}));
+  expect(grid.cols).toBe(columns);expect(Math.max(...grid.cards)-Math.min(...grid.cards)).toBeLessThan(2);expect(grid.width).toBeGreaterThan(width-70);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ }
+ const link=page.locator('a.game').first();await expect(link.locator('.game-open')).toHaveText('Game card →');expect(await link.locator('.game-open').evaluate(el=>getComputedStyle(el).backgroundColor)).toBe('rgb(182, 243, 94)');
+ await page.screenshot({path:`reports/schedule-wide-${info.project.name}.png`,fullPage:false});
+ await link.click();await expect(page).toHaveURL(/\/games\//);expect(errors).toEqual([]);
 });

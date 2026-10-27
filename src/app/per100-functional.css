@@ -265,3 +265,18 @@
 .per100 .directory .directory-workspace .form-grid.single-team{grid-template-columns:1fr}
 .per100 .directory .directory-workspace .personal-person{max-width:100%}
 @media(max-width:780px){.per100 .directory .directory-catalog th{font-size:14px}.per100 .directory .directory-catalog td{font-size:16px;padding:11px 8px}.per100 .directory .directory-name{font-size:19px}.per100 .directory .directory-team-name{font-size:17px}.per100 .directory .directory-detail{padding:15px}.per100 .directory .directory-detail h2{font-size:25px}}
+
+/* The schedule shares the match page canvas; card typography/padding is unchanged. */
+.per100 main:has(.schedule-page){max-width:1800px;width:100%;padding:16px 18px 50px}
+.per100 .schedule-page .schedule{grid-template-columns:repeat(3,minmax(0,1fr));align-items:stretch}
+.per100 .schedule-page .game{display:flex;flex-direction:column;min-width:0;text-decoration:none;color:inherit}
+.per100 .schedule-page .game-team-name{min-width:0;overflow-wrap:break-word}
+.per100 .schedule-page .score{flex-shrink:0;white-space:nowrap}
+.per100 .schedule-page .game-foot{gap:12px;align-items:center;margin-top:auto;min-height:50px}
+.per100 .schedule-page .game-foot>span:first-child{min-width:0;overflow-wrap:anywhere}
+.per100 .schedule-page .game-open{display:inline-flex;align-items:center;justify-content:center;padding:8px 11px;border:1px solid #b6f35e;border-radius:8px;background:#b6f35e;color:#142211;font-size:13px;font-weight:700;white-space:nowrap;flex-shrink:0}
+.per100 .schedule-page a.game:focus-visible{outline:2px solid #b6f35e;outline-offset:3px}
+.per100 .directory .directory-name{font-size:19px}.per100 .directory .directory-team-name{font-size:17px}
+.per100 .directory .directory-detail h2{font-size:27px}
+@media(max-width:1359px){.per100 .schedule-page .schedule{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:780px){.per100 main:has(.schedule-page){padding:16px 10px 40px}.per100 .schedule-page .schedule{grid-template-columns:1fr}.per100 .directory .directory-name{font-size:18px}.per100 .directory .directory-team-name{font-size:16px}.per100 .directory .directory-detail h2{font-size:24px}}
