@@ -51,8 +51,8 @@ test('universal preview header keeps NBA ACB NBL EuroLeague forecasts and odds v
  const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));const results=[];
  for(const [league,id] of [['nba','0022600131'],['euroleague','74'],['acb-liga','105405'],['nbl','330000034']]){
   const base='/api/v2/games/'+league+'/2027/'+id;
-  const modelResponse=page.waitForResponse(r=>r.url().includes(base+'/models?'),{timeout:90000});
-  const marketResponse=page.waitForResponse(r=>r.url().includes(base+'/markets?'),{timeout:90000});
+  const modelResponse=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith(base+'/models'),{timeout:90000});
+  const marketResponse=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith(base+'/markets'),{timeout:90000});
   await page.goto('/games/'+league+'/2027/'+id+'?lang=ru');
   const response=await modelResponse;expect(response.status()).toBe(200);const models=await response.json();
   const mr=await marketResponse;expect(mr.status()).toBe(200);const markets=await mr.json();
@@ -70,4 +70,33 @@ test('universal preview header keeps NBA ACB NBL EuroLeague forecasts and odds v
   results.push({league,id,models:response.status(),markets:mr.status(),m2:m2?{home:m2.home,away:m2.away}:null,m4:m4?{home:m4.home,away:m4.away}:null});
  }
  expect(errors).toEqual([]);fs.writeFileSync(`reports/preview-account/preview-headers-${info.project.name}.json`,JSON.stringify({results,errors,baseURL:process.env.PLAYWRIGHT_BASE_URL},null,2));
+});
+
+
+test('NBA saved forecast survives every tab after the updated roster loads',async({page},info)=>{
+ test.setTimeout(240000);const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
+ const base='/api/v2/games/nba/2027/0022600131';
+ const mr=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith(base+'/models'),{timeout:90000});
+ const qr=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith(base+'/markets'),{timeout:90000});
+ await page.goto('/games/nba/2027/0022600131?lang=en');
+ const response=await mr;expect(response.status()).toBe(200);const models=(await response.json()).data.variants;expect((await qr).status()).toBe(200);
+ const model=(key:string)=>{const known=(v:any)=>Number.isFinite(v.models?.[key]?.home)&&Number.isFinite(v.models?.[key]?.away);return (models.find((v:any)=>v.stage==='CONFIRMED'&&known(v))||models.find(known))?.models[key]};
+ const header=page.locator('.match-forecast'),modes=header.getByRole('group',{name:'Match calculation'});
+ const check=async(key:string)=>{const m=model(key);expect(m).toBeTruthy();for(const side of ['home','away'])await expect(header.locator('[data-result='+side+']')).toHaveText(m[side].toFixed(1));await expect(header.locator('.ml-odd').first()).toHaveText(/\d+\.\d{2}/);};
+ await check('m2');const playersResponse=page.waitForResponse(r=>r.url().includes(base+'/players?window=season'),{timeout:120000});
+ await page.getByRole('tab',{name:'Roster & scenario',exact:true}).click();const pr=await playersResponse;expect(pr.status()).toBe(200);const roster=(await pr.json()).data.roster_sync;
+ await expect(page.locator('.team-panel').first()).toBeVisible({timeout:30000});
+ const states=[];
+ for(const name of ['Roster & scenario','Line Markets','Team Form','Segments','Player details','Roster and line changes','Data & methodology','Match preview']){
+  await page.getByRole('tab',{name,exact:true}).click();await modes.getByRole('button',{name:'M2',exact:true}).click();await check('m2');
+  await modes.getByRole('button',{name:'M4',exact:true}).click();await check('m4');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBeTruthy();states.push(name);
+ }
+ await page.getByRole('tab',{name:'Roster & scenario',exact:true}).click();await modes.getByRole('button',{name:'M2',exact:true}).click();await check('m2');
+ await page.locator('.team-panel').first().getByRole('switch',{checked:true}).first().click();
+ await modes.getByRole('button',{name:'M4',exact:true}).click();await expect(header.locator('[data-result=home]')).toHaveText('—');
+ await expect(header.locator('.header-unavailable')).toContainText('original roster');
+ await page.getByRole('button',{name:'Database roster',exact:true}).click();await modes.getByRole('button',{name:'M2',exact:true}).click();await check('m2');
+ await page.screenshot({path:`reports/preview-account/preview-tabs-${info.project.name}.png`,fullPage:false});
+ expect(errors).toEqual([]);fs.writeFileSync(`reports/preview-account/preview-tab-navigation-${info.project.name}.json`,JSON.stringify({baseURL:process.env.PLAYWRIGHT_BASE_URL,roster_sync:roster,states,m2:model('m2'),m4:model('m4'),errors},null,2));
 });

@@ -68,8 +68,40 @@ test.each([['nba','0022600131'],['euroleague','74'],['acb-liga','105405'],['nbl'
  expect(screen.getByText('Редакторский разбор пока не опубликован.')).toBeTruthy();
  expect(v.container.querySelector('[data-result=home]')?.textContent).toBe('118.0');
  expect(v.container.querySelector('[data-result=away]')?.textContent).toBe('121.6');
- expect(screen.getByText('1.77')).toBeTruthy();expect(screen.getByText('2.05')).toBeTruthy();
+ expect(v.container.querySelector('.ml-odd')?.textContent).toBe('1.77');expect(screen.getByText('2.05')).toBeTruthy();
  fireEvent.click(screen.getByRole('button',{name:/^M4$/}));
  expect(v.container.querySelector('[data-result=home]')?.textContent).toBe('114.2');
  expect(v.container.querySelector('[data-result=away]')?.textContent).toBe('118.4');
+});
+
+
+const nbaTabs=['preview','roster','markets','form','segments','players','changes','sources','flow'];
+function savedWaitingRosterRead(){
+ const models={variants:[{stage:'EXPECTED',source:'calculation_exp',generated_at:'2026-10-27T20:15:32Z',models:{m2:{home:118,away:121.6},m4:{home:114.2,away:118.4}}}]} as unknown as ModelsData;
+ const players={identity:{game_id:'0022600131'},data:{teams:{},roster_sync:{status:'WAITING_RECALC'},m2_scenario:{available:false,source:'different_seed',generated_at:'later_seed',fingerprint:'roster-revision'}}};
+ vi.mocked(useRead).mockImplementation(((url:string|null)=>({error:'',data:url?.endsWith('/models')?{data:models}:url?.endsWith('/markets')?{data:{rows:[{period:'FT',market:'moneyline',side:'HOME',odds:1.77},{period:'FT',market:'moneyline',side:'AWAY',odds:2.05}]}}:url?.includes('/players?')?players:url?.endsWith('/preview')?{available:false,preview:null,stale_reasons:[]}:null})) as typeof useRead);
+ return {game_id:'0022600131',home_team:'Lakers',away_team:'Portland',status:'scheduled'} as GameSummary['game'];
+}
+test.each(nbaTabs)('saved M2/M4 and quotes remain visible on direct %s tab with WAITING_RECALC',(initialTab)=>{
+ const game=savedWaitingRosterRead();const v=render(<MatchReview base="/api/v2/games/nba/2027/0022600131" game={game} league="nba" season="2027" flow={<div>Flow</div>} flowAvailable onFlowActive={()=>{}} initialTab={initialTab}/>);
+ expect(v.container.querySelector('[data-result=home]')?.textContent).toBe('118.0');
+ expect(v.container.querySelector('[data-result=away]')?.textContent).toBe('121.6');
+ expect(screen.getByText(/Сохранённый M2/)).toBeTruthy();expect(screen.getByText(/27.10.2026, 23:15 МСК/)).toBeTruthy();
+ fireEvent.click(screen.getByRole('button',{name:/^M4$/}));
+ expect(v.container.querySelector('[data-result=home]')?.textContent).toBe('114.2');
+ expect(v.container.querySelector('[data-result=away]')?.textContent).toBe('118.4');
+ expect(v.container.querySelector('.ml-odd')?.textContent).toBe('1.77');
+ expect(vi.mocked(useRead).mock.calls.filter(([url])=>String(url).includes('/models')).every(([url])=>String(url).endsWith('/models'))).toBe(true);
+});
+test('changing tabs never switches a saved model into the blocked roster recalculation branch',()=>{
+ const game=savedWaitingRosterRead();const v=render(<MatchReview base="/api/v2/games/nba/2027/0022600131" game={game} league="nba" season="2027" flow={<div>Flow</div>} flowAvailable onFlowActive={()=>{}}/>);
+ for(const name of ['Состав и сценарий','Линия БК','Форма команд','Отрезки','Игроки подробно','Изменения состава и линии','Данные и методика','Game Flow','Разбор матча']){
+  fireEvent.click(screen.getByRole('tab',{name}));
+  expect(v.container.querySelector('[data-result=home]')?.textContent).toBe('118.0');
+  expect(v.container.querySelector('.ml-odd')?.textContent).toBe('1.77');
+ }
+ fireEvent.click(screen.getByRole('button',{name:'Расчёт по составу'}));
+ expect(v.container.querySelector('[data-result=home]')?.textContent).toBe('—');
+ fireEvent.click(screen.getByRole('button',{name:/^M2$/}));
+ expect(v.container.querySelector('[data-result=home]')?.textContent).toBe('118.0');
 });
