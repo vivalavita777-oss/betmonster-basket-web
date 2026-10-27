@@ -24,8 +24,8 @@ function DrillDown({base,segment}:{base:string;segment:Segment}){
 }
 
 
-export function Game(props:{league:string;season:string;gameId:string}){return <GameDetails key={`${props.league}:${props.season}:${props.gameId}`} {...props}/>;}
-function GameDetails({league,season,gameId}:{league:string;season:string;gameId:string}){
+export function Game(props:{league:string;season:string;gameId:string;initialTab?:string}){return <GameDetails key={`${props.league}:${props.season}:${props.gameId}`} {...props}/>;}
+function GameDetails({league,season,gameId,initialTab}:{league:string;season:string;gameId:string;initialTab?:string}){
  const {t}=useLocale();const base=`/api/v2/games/${encodeURIComponent(league)}/${encodeURIComponent(season)}/${encodeURIComponent(gameId)}`;
  const [window,setWindow]=useState(200),[period,setPeriod]=useState('Q1'),[selected,setSelected]=useState<string|null>(null),[basis,setBasis]=useState<'event_time'|'possession_end'>('event_time'),[flowActive,setFlowActive]=useState(false);
  const summary=useRead<GameSummary>(`${base}/summary`),g=summary.data?.identity.game_id===gameId&&String(summary.data.identity.season)===season?summary.data.game:undefined,canShowFlowTab=Boolean(league==='euroleague'&&g?.has_game_flow_v2);
@@ -47,5 +47,5 @@ function GameDetails({league,season,gameId}:{league:string;season:string;gameId:
     <p className="small">{t('Обновлено','Updated')}: {f.freshness.updated_at||t('время публикации не записано','publication timestamp not recorded')} · {f.source_fingerprint?.slice(0,16)}</p>
    </>}
   </section>;
- return <MatchReview key={base} base={base} game={g} league={league} season={season} flowAvailable={canShowFlowTab} flow={flowPanel} onFlowActive={setFlowActive}/>;
+ return <MatchReview initialTab={initialTab} key={base} base={base} game={g} league={league} season={season} flowAvailable={canShowFlowTab} flow={flowPanel} onFlowActive={setFlowActive}/>;
 }
