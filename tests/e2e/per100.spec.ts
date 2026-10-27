@@ -1300,3 +1300,33 @@ test('rosters fit their panels and segment team choice matches the green match t
  expect(await selected.evaluate(el=>getComputedStyle(el).backgroundColor)).toBe(await page.locator('nav.tabs button.active').evaluate(el=>getComputedStyle(el).backgroundColor));
  expect(errors).toEqual([]);
 });
+
+
+test('league team profiles reuse AS-OF match panels and player pages show personal segments only',async({page},info)=>{
+ test.setTimeout(300000);const errors:string[]=[],failures:string[]=[];page.on('pageerror',e=>errors.push(e.message));page.on('response',r=>{if(r.url().includes('/api/backend/api/v2/')&&r.status()>=400)failures.push(r.status()+' '+r.url())});
+ if(info.project.name==='chromium')await page.setViewportSize({width:1760,height:1100});
+ for(const [league,name] of [['nba','Memphis Grizzlies'],['acb-liga','Girona'],['euroleague','Valencia'],['nbl','Sydney Kings']]){
+  const d=await (await page.request.get(`/api/backend/api/v2/leagues/${league}/2027/directory?kind=teams&team=${encodeURIComponent(name)}`)).json(),team=d.teams[0];expect(team.asof_game_id).toBeTruthy();
+  const base=`/games/${league}/2027/${team.asof_game_id}`;const formResponse=page.waitForResponse(r=>r.url().includes(base+'/team-form'));
+  await page.goto(`/leagues/${league}?view=teams&season=2027&team=${encodeURIComponent(name)}&lang=en`);
+  const form=await (await formResponse).json();await expect(page.getByTestId('directory-profile')).toHaveAttribute('data-asof-game',team.asof_game_id);
+  await expect(page.getByRole('tab',{name:'Team Form',exact:true})).toHaveAttribute('aria-selected','true');await expect(page.locator('[data-testid^=team-form-]')).toHaveCount(1);
+  expect(form.data.teams[team.asof_team_side].history.every((g:any)=>g.game_id!==team.asof_game_id)).toBe(true);await expect(page.locator('.directory-catalog')).toHaveCount(0);
+  const responseWait=page.waitForResponse(r=>r.url().includes(base+'/segments?'));
+  await page.getByRole('tab',{name:'Segments',exact:true}).click();const segments=await (await responseWait).json();expect(segments.data.team_side).toBe(team.asof_team_side);
+  if(segments.available)await expect(page.locator('.segment-table')).toBeVisible();
+  await expect(page.getByRole('group',{name:'Segment team',exact:true}).getByRole('button')).toHaveCount(1);await expect(page.getByRole('group',{name:'Segment team',exact:true})).toContainText(name);
+  await page.getByRole('tab',{name:'Player details',exact:true}).click();await expect(page.locator('.recent-team')).toHaveCount(1,{timeout:60000});await expect(page.locator('.recent-team h3')).toHaveText(name);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ }
+ await page.goto('/leagues/nba?view=teams&season=2027&lang=en');await expect(page.locator('.directory-catalog tbody tr').first()).toBeVisible();
+ for(const k of ['2PM/A','3PM/A','TOV'])await expect(page.locator('.directory-catalog').getByRole('columnheader',{name:k,exact:true})).toBeVisible();
+ const sizes=await page.locator('.directory-catalog tbody tr').first().evaluate(row=>({name:parseFloat(getComputedStyle(row.querySelector('.directory-name')!).fontSize),metric:parseFloat(getComputedStyle(row.children[1]).fontSize)}));expect(sizes.name).toBeGreaterThan(sizes.metric);
+ await page.goto('/leagues/nba?view=players&season=2027&team=Memphis+Grizzlies&player=1629660&lang=en');
+ await expect(page.locator('.directory-detail h2')).toContainText('Ty Jerome');await expect(page.locator('.directory-catalog')).toHaveCount(0);
+ const select=page.getByLabel('Segment player',{exact:true});await expect(select).toHaveValue('1629660',{timeout:60000});await expect(page.locator('.personal-table')).toBeVisible();await expect(page.locator('.directory-cta')).toBeVisible();
+ await page.getByRole('group',{name:'Segment sample',exact:true}).getByRole('button',{name:'L5',exact:true}).click();await expect(page.locator('.personal-table')).toBeVisible();
+ const options=await select.locator('option').evaluateAll(nodes=>nodes.map((n:any)=>({id:n.value,name:n.textContent.split(' · ')[0]})));const other=options.find((p:any)=>p.id!=='1629660')!;await select.selectOption(other.id);
+ await expect(page).toHaveURL(new RegExp('player='+other.id));await expect(page.locator('.directory-detail h2')).toContainText(other.name);await expect(page.getByRole('group',{name:'Segment sample',exact:true}).getByRole('button',{name:'L5',exact:true})).toHaveAttribute('aria-pressed','true');
+ await page.screenshot({path:`reports/directory-profiles-${info.project.name}.png`,fullPage:false});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);expect(errors).toEqual([]);expect(failures).toEqual([]);
+});

@@ -1,5 +1,6 @@
-import {describe,it,expect} from 'vitest';
-import {reviewForecast,reviewPick,reviewMarketGroups,playerSegmentTime,finalQuarters} from '@/components/per100/MatchReview';
+import {describe,it,expect,vi,afterEach} from 'vitest';
+import {render,screen,fireEvent,cleanup,waitFor} from '@testing-library/react';
+import {reviewForecast,reviewPick,reviewMarketGroups,playerSegmentTime,finalQuarters,DirectoryProfile} from '@/components/per100/MatchReview';
 import type {PlayersData,M2ScenarioSeed,ModelsData,MarketQuote} from '@/lib/per100/types';
 const team=(name:string)=>({team_name:name,regulation:48,players:Array.from({length:5},(_,i)=>({player_id:name+i,name:name+i,prior:48,precision:1,base_minutes:48,ortg:110,drtg:110,pace40:100}))});
 const seed:M2ScenarioSeed={available:true,reason:null,source:'saved',generated_at:null,fingerprint:'x',basis:'saved',baseline:{home_pts:132,away_pts:132,total:264,spread:0,pace:100,home_off:110,away_off:110,home_def:110,away_def:110},calibration:{baseline:110,hca:0,pace_min:80,pace_max:120,pace_home_w:.5,pace_away_w:.5,home_adj:0,away_adj:0},teams:{home:team('h'),away:team('a')}};
@@ -23,4 +24,34 @@ it('orders actual quarters numerically and includes saved overtime without inven
  expect(finalQuarters({'4':22,'1':20,'3':23,'2':30,'5':9},{'1':23,'2':27,'3':22,'4':23,'5':6})).toEqual({ot:true,text:'20:23 · 30:27 · 23:22 · 22:23 · OT1 9:6'});
  expect(finalQuarters({'Q1':0,'OT1':4},{'Q1':null,'OT1':null})).toEqual({ot:true,text:'0:— · OT1 4:—'});
  expect(finalQuarters(null,null)).toEqual({ot:false,text:''});
+});
+
+
+afterEach(()=>{cleanup();vi.unstubAllGlobals()});
+function directoryProfileFetch(){
+ const fetcher=vi.fn(async(url:string)=>{
+  const parsed=new URL(url,'http://test'),q=parsed.searchParams;
+  const body=parsed.pathname.endsWith('/summary')?{identity:{game_id:'latest',season:'2027'},game:{game_id:'latest',home_team:'Other team',away_team:'Selected team',status:'finished',game_date:'2026-01-01T12:00:00Z'}}:
+   parsed.pathname.endsWith('/team-form')&&q.get('history_only')?{available:false,data:{items:[],next_offset:null}}:
+   parsed.pathname.endsWith('/team-form')?{available:true,data:{teams:{home:{history:[]},away:{history:[]}}}}:
+   parsed.pathname.endsWith('/player-segments')?{available:true,data:{team_side:q.get('team_side'),window:q.get('window'),side:q.get('side'),window_sec:q.get('window_sec'),columns:['period','start','end','games','seconds_on','seconds_off','points'],players:[{player_id:'other',player_name:'Other player',games:1,rows:[['Q1',0,720,1,473.3,246.7,7]]}]}}:
+   {available:false,data:{team_side:q.get('team_side'),window:q.get('window'),side:q.get('side'),window_sec:q.get('window_sec'),rows:[]}};
+  return {ok:true,json:async()=>body};
+ });vi.stubGlobal('fetch',fetcher);return fetcher;
+}
+it('team directory panels keep the selected away team and the explicit AS-OF target',async()=>{
+ const fetcher=directoryProfileFetch();render(<DirectoryProfile league="nba" season="2027" gameId="latest" teamName="Selected team"/>);
+ await screen.findByTestId('team-form-away');expect(screen.queryByTestId('team-form-home')).toBeNull();expect(screen.getByTestId('directory-profile').getAttribute('data-asof-game')).toBe('latest');
+ fireEvent.click(screen.getByRole('button',{name:'H2H'}));
+ await waitFor(()=>expect(fetcher.mock.calls.some(([url])=>url.includes('team_side=away&venue=all&h2h=true'))).toBe(true));
+ fireEvent.click(screen.getByRole('tab',{name:'Отрезки'}));
+ await waitFor(()=>expect(fetcher.mock.calls.some(([url])=>url.includes('/latest/segments?team_side=away'))).toBe(true));
+ expect(screen.getByRole('group',{name:'Команда отрезков'}).querySelectorAll('button')).toHaveLength(1);
+ expect(screen.queryByRole('button',{name:'Other team'})).toBeNull();
+});
+it('player directory never substitutes a different player when the selected AS-OF sample is absent',async()=>{
+ const fetcher=directoryProfileFetch(),change=vi.fn();render(<DirectoryProfile league="nba" season="2027" gameId="latest" teamName="Selected team" playerId="missing" playerName="New player" onPlayerChange={change}/>);
+ const select=await screen.findByLabelText('Игрок по отрезкам');expect((select as HTMLSelectElement).value).toBe('missing');expect(document.querySelector('.personal-table')).toBeNull();
+ fireEvent.change(select,{target:{value:'other'}});await screen.findAllByText('7.0');expect(change).toHaveBeenCalledWith('other');expect(document.querySelector('.personal-table')?.textContent).toContain('7.53 / 4.07');
+ expect(fetcher.mock.calls.some(([url])=>url.includes('team_side=away'))).toBe(true);
 });

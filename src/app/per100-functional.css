@@ -240,12 +240,28 @@
 .per100 .team-identity,.review .match-team-name{display:inline-flex;align-items:center;gap:10px}
 .per100 .directory{max-width:1700px;margin:0 auto}.per100 .directory-tools{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:18px}
 .per100 .directory-tools a{padding:8px 13px;background:#173d58;border:1px solid #286888;border-radius:7px;text-decoration:none;color:#eaf6ff}.per100 .directory-tools a.active{background:#087bab}
-.per100 .directory table{width:100%;border-collapse:collapse}.per100 .directory th,.per100 .directory td{padding:12px 10px;border-bottom:1px solid #2b435a;text-align:right}
-.per100 .directory th:first-child,.per100 .directory td:first-child{text-align:left}.per100 .directory a{color:#d7edff}.per100 .directory .table-scroll{overflow:auto}
+.per100 .directory .directory-catalog table{width:100%;border-collapse:collapse}.per100 .directory .directory-catalog th,.per100 .directory .directory-catalog td{padding:12px 10px;border-bottom:1px solid #2b435a;text-align:right}
+.per100 .directory .directory-catalog th:first-child,.per100 .directory .directory-catalog td:first-child{text-align:left}.per100 .directory a{color:#d7edff}.per100 .directory .table-scroll{overflow:auto}
 .per100 .directory-detail{margin:20px 0;padding:20px;border:1px solid #36526b;background:#0e2134;border-radius:12px}.per100 .directory-detail h2{display:flex;align-items:center;gap:14px}
 .per100 .directory .generic-player{width:72px;height:72px;border-radius:50%;background:#1b3a54;flex-shrink:0}
 .per100 .directory-stats{display:flex;gap:25px;flex-wrap:wrap;margin:15px 0}.per100 .directory-stats b{display:block;font-size:24px;color:#f2f7fc}.per100 .directory-caption{color:#abc1d5;font-size:13px;margin:12px 0}
-@media(max-width:780px){.per100 .logo img{width:140px;height:35px}.per100 .nav{overflow:visible;flex-wrap:wrap}.per100 .league-dropdown{position:absolute}.per100 .directory th,.per100 .directory td{font-size:13px;padding:10px 7px}}
+@media(max-width:780px){.per100 .logo img{width:140px;height:35px}.per100 .nav{overflow:visible;flex-wrap:wrap}.per100 .league-dropdown{position:absolute}.per100 .directory .directory-catalog th,.per100 .directory .directory-catalog td{font-size:13px;padding:10px 7px}}
 
 .per100 .nav{overflow:visible;min-width:0}.per100 .top{z-index:200}
-.per100 .directory table{display:table;min-width:700px}.per100 .directory thead{display:table-header-group}.per100 .directory tbody{display:table-row-group}.per100 .directory tr{display:table-row}.per100 .directory th,.per100 .directory td{display:table-cell}
+.per100 .directory .directory-catalog table{display:table;min-width:700px}.per100 .directory .directory-catalog thead{display:table-header-group}.per100 .directory .directory-catalog tbody{display:table-row-group}.per100 .directory .directory-catalog tr{display:table-row}.per100 .directory .directory-catalog th,.per100 .directory .directory-catalog td{display:table-cell}
+
+.per100 img.team-logo{padding:3px;background:linear-gradient(145deg,#f0f4f8,#c5d1df);border:1px solid #a9bbce;border-radius:8px;box-sizing:border-box;box-shadow:0 1px 4px #0004}
+.per100 .directory .directory-catalog th{font-size:15px;line-height:1.35}
+.per100 .directory .directory-catalog td{font-size:17px;line-height:1.5;padding:13px 10px;white-space:nowrap}
+.per100 .directory .directory-name{font-size:21px;font-weight:650}
+.per100 .directory .directory-team-name{font-size:19px;font-weight:600}
+.per100 .directory .directory-tools,.per100 .directory .directory-tools a,.per100 .directory .directory-tools select{font-size:16px}
+.per100 .directory .directory-caption{font-size:15px;line-height:1.6}
+.per100 .directory .directory-detail h2{font-size:29px;flex-wrap:wrap}
+.per100 .directory .directory-cta{display:inline-flex;align-items:center;justify-content:center;background:#8d36e1;border:1px solid #c08bff;border-radius:9px;padding:11px 16px;font-size:16px;font-weight:650;color:#fff;text-decoration:none;margin:8px 0}
+.per100 .directory .directory-cta:hover{background:#a149ee}
+.per100 .directory .directory-workspace{padding:0;margin:20px 0;max-width:none}
+.per100 .directory .directory-asof{font-size:15px;color:#bbd1e5;line-height:1.6;margin:12px 0}
+.per100 .directory .directory-workspace .form-grid.single-team{grid-template-columns:1fr}
+.per100 .directory .directory-workspace .personal-person{max-width:100%}
+@media(max-width:780px){.per100 .directory .directory-catalog th{font-size:14px}.per100 .directory .directory-catalog td{font-size:16px;padding:11px 8px}.per100 .directory .directory-name{font-size:19px}.per100 .directory .directory-team-name{font-size:17px}.per100 .directory .directory-detail{padding:15px}.per100 .directory .directory-detail h2{font-size:25px}}
