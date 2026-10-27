@@ -34,6 +34,7 @@ function directoryProfileFetch(){
   const body=parsed.pathname.endsWith('/summary')?{identity:{game_id:'latest',season:'2027'},game:{game_id:'latest',home_team:'Other team',away_team:'Selected team',status:'finished',game_date:'2026-01-01T12:00:00Z'}}:
    parsed.pathname.endsWith('/team-form')&&q.get('history_only')?{available:false,data:{items:[],next_offset:null}}:
    parsed.pathname.endsWith('/team-form')?{available:true,data:{teams:{home:{history:[]},away:{history:[]}}}}:
+   parsed.pathname.endsWith('/players')?{available:true,data:{teams:{away:{team_name:'Selected team',players:[],game_players:[]}}}}:
    parsed.pathname.endsWith('/player-segments')?{available:true,data:{team_side:q.get('team_side'),window:q.get('window'),side:q.get('side'),window_sec:q.get('window_sec'),columns:['period','start','end','games','seconds_on','seconds_off','points'],players:[{player_id:'other',player_name:'Other player',games:1,rows:[['Q1',0,720,1,473.3,246.7,7]]}]}}:
    {available:false,data:{team_side:q.get('team_side'),window:q.get('window'),side:q.get('side'),window_sec:q.get('window_sec'),rows:[]}};
   return {ok:true,json:async()=>body};
@@ -54,4 +55,11 @@ it('player directory never substitutes a different player when the selected curr
  const select=await screen.findByLabelText('Игрок по отрезкам');expect((select as HTMLSelectElement).value).toBe('missing');expect(document.querySelector('.personal-table')).toBeNull();
  fireEvent.change(select,{target:{value:'other'}});await screen.findAllByText('7.0');expect(change).toHaveBeenCalledWith('other');expect(document.querySelector('.personal-table')?.textContent).toContain('7.53 / 4.07');
  expect(fetcher.mock.calls.some(([url])=>url.includes('team_side=away'))).toBe(true);
+});
+
+it('current team player statistics do not offer a misleading Pregame/game-boxscore mode',async()=>{
+ directoryProfileFetch();render(<DirectoryProfile league="nba" season="2027" gameId="latest" teamName="Selected team"/>);
+ await screen.findByTestId('team-form-away');fireEvent.click(screen.getByRole('tab',{name:'Игроки подробно'}));
+ await waitFor(()=>expect(document.querySelector('.recent-team h3')?.textContent).toBe('Selected team'));
+ expect(screen.queryByRole('group',{name:'Статистика игроков'})).toBeNull();
 });

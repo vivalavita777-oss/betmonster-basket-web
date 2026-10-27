@@ -167,5 +167,5 @@ function DirectoryProfilePanels({base,league,season,names,side,playerId,playerNa
  if(personal)return <section className="content-panel"><ReviewPersonalSegments base={base} names={names} nba={league==='nba'} lockedTeam={side} initialPlayerId={playerId} initialPlayerName={playerName} onPlayerChange={onPlayerChange}/></section>;
  return <><nav className="tabs" role="tablist" aria-label={t('Профиль команды','Team profile')}>
  {[['form',t('Форма команд','Team Form')],['segments',t('Отрезки','Segments')],['players',t('Игроки подробно','Player details')]].map(([key,label])=><button key={key} role="tab" aria-selected={tab===key} className={tab===key?'active':''} onClick={()=>setTab(key)}>{label}</button>)}
- </nav>{tab==='form'&&<ReviewForm read={form} base={base} league={league} season={season} names={names} teamSide={side}/>}{tab==='segments'&&<ReviewSegments base={base} names={names} nba={league==='nba'} lockedTeam={side}/>}{tab==='players'&&<PlayerDetails read={players} nba={league==='nba'} finished teamSide={side}/>}</>;
+ </nav>{tab==='form'&&<ReviewForm read={form} base={base} league={league} season={season} names={names} teamSide={side}/>}{tab==='segments'&&<ReviewSegments base={base} names={names} nba={league==='nba'} lockedTeam={side}/>}{tab==='players'&&<PlayerDetails read={players} nba={league==='nba'} finished={false} teamSide={side}/>}</>;
 }
