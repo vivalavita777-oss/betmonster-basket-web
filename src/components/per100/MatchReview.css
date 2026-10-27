@@ -551,3 +551,5 @@
  .per100 .mc-review .roster .switch{min-width:0;font-size:10px;gap:3px;padding:4px 3px}
  .per100 .mc-review .roster .switch i{width:7px;height:7px}
 }
+
+.change-entry{border:1px solid var(--line,#d9e1e8);border-radius:8px;padding:14px;margin:12px 0}.change-entry p{margin:6px 0}.change-entry>div+div{margin-top:12px}.change-entry table{margin-top:10px}.match-changes .subnav{flex-wrap:wrap}

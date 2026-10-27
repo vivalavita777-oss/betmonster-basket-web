@@ -1,0 +1,23 @@
+import {test,expect} from '@playwright/test';
+import fs from 'node:fs';
+test.setTimeout(150000);
+test('existing roster plus additive changes tab uses saved live data',async({page},info)=>{
+ const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.goto('/games/nba/2027/0022600129?lang=ru');
+ await expect(page.getByTestId('match-review')).toBeVisible({timeout:90000});
+ await expect(page.getByTestId('match-review')).not.toContainText('HTTP 500');
+ await expect(page.getByRole('tab',{name:'Состав и сценарий',exact:true})).toBeVisible();
+ await expect(page.locator('.team-panel').first()).toContainText('Jalen Brunson',{timeout:120000});
+ await expect(page.getByTestId('match-review')).not.toContainText('HTTP 500');
+ await page.getByRole('tab',{name:'Изменения состава и линии',exact:true}).click();
+ await expect(page.getByTestId('match-changes')).toBeVisible();
+ await expect(page.getByTestId('match-changes')).toContainText('Начальный снимок',{timeout:60000});
+ await expect(page.getByTestId('match-changes')).toContainText('Jalen Brunson');
+ await expect(page.getByTestId('match-changes')).not.toContainText('Rotowire');
+ fs.mkdirSync('reports/nba-lineups-watch',{recursive:true});
+ await page.screenshot({path:`reports/nba-lineups-watch/changes-${info.project.name}.png`,fullPage:true});
+ await page.getByRole('button',{name:'Линия и расчёты',exact:true}).click();
+ await expect(page.getByTestId('match-changes')).toContainText('M2');
+ await expect(page.getByTestId('match-changes')).toContainText('M4');
+ expect(errors).toEqual([]);
+});
