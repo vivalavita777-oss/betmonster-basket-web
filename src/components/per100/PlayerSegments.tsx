@@ -8,6 +8,7 @@ type Cell=string|number|null;
 type Player={player_id:string;player_name:string;games:number;rows:Cell[][];metric_games:Record<string,Record<string,number>>};
 type Data={team_side:string;window:string;side:string;window_sec:string;columns:string[];players:Player[];sample?:{games_available:number;games_saved:number}};
 const clock=(v:Cell|undefined)=>typeof v==='number'?`${Math.floor(Math.round(v)/60)}:${String(Math.round(v)%60).padStart(2,'0')}`:'—';
+const compactClock=(v:Cell|undefined)=>typeof v==='number'&&Number.isFinite(v)?`${Math.floor(Math.round(v)/60)}.${String(Math.round(v)%60).padStart(2,'0')}`:'—';
 const num=(v:Cell|undefined)=>typeof v==='number'?v.toFixed(1):'—';
 
 export function PlayerSegments({base,home,away,nba}:{base:string;home:string;away:string;nba:boolean}){
@@ -31,7 +32,7 @@ export function PlayerSegments({base,home,away,nba}:{base:string;home:string;awa
    <div className="segControlLine"><select aria-label={t('Игрок','Player')} value={selected.player_id} onChange={e=>setPlayerId(e.target.value)}>{current.data.players.map(p=><option key={p.player_id} value={p.player_id}>{p.player_name} · N={p.games}</option>)}</select><button type="button" className="btn" aria-pressed={more} onClick={()=>setMore(v=>!v)}>{more?t('Свернуть','Less'):t('Ещё показатели','More stats')}</button></div>
    <div className="table-scroll"><table className="per100-match-table"><thead><tr><th>{t('Отрезок','Segment')}</th><th>{t('Играл / сидел','On / off')}</th><th>{t('Очки','PTS')}</th><th>2P</th><th>3P</th>{more&&<><th>FT</th><th>REB</th><th>AST</th><th>TOV</th></>}</tr></thead><tbody>{selected.rows.map((r,index)=>{
     const metricSample=selected.metric_games[String(index)];const title=`N=${at(r,'games')}${metricSample?' · '+Object.entries(metricSample).map(([k,n])=>`${k}: N=${n}`).join('; '):''}`;
-    return <tr key={`${r[0]}:${r[1]}`} title={title}><th>{String(at(r,'period'))} · {clock(at(r,'start'))}–{clock(at(r,'end'))}</th><td>{clock(at(r,'seconds_on'))} / {clock(at(r,'seconds_off'))}</td><td>{num(at(r,'points'))}</td><td>{num(at(r,'fgm_2'))} / {num(at(r,'fga_2'))}</td><td>{num(at(r,'fgm_3'))} / {num(at(r,'fga_3'))}</td>{more&&<><td>{num(at(r,'ftm'))} / {num(at(r,'fta'))}</td><td>{num(at(r,'reb'))}</td><td>{num(at(r,'ast'))}</td><td>{num(at(r,'tov'))}</td></>}</tr>
+    return <tr key={`${r[0]}:${r[1]}`} title={title}><th>{String(at(r,'period'))} · {clock(at(r,'start'))}–{clock(at(r,'end'))}</th><td>{compactClock(at(r,'seconds_on'))} / {compactClock(at(r,'seconds_off'))}</td><td>{num(at(r,'points'))}</td><td>{num(at(r,'fgm_2'))} / {num(at(r,'fga_2'))}</td><td>{num(at(r,'fgm_3'))} / {num(at(r,'fga_3'))}</td>{more&&<><td>{num(at(r,'ftm'))} / {num(at(r,'fta'))}</td><td>{num(at(r,'reb'))}</td><td>{num(at(r,'ast'))}</td><td>{num(at(r,'tov'))}</td></>}</tr>
    })}</tbody></table></div>
    <p className="small">N={selected.games} · {t('сначала площадка, затем последние сыгранные матчи игрока; прочерк — нет данных.','venue filter, then the player’s latest appearances; a dash means unavailable.')}{current.data.sample&&current.data.sample.games_saved<current.data.sample.games_available?` · ${t('Подготовлено матчей','Prepared games')}: ${current.data.sample.games_saved}/${current.data.sample.games_available}`:''}</p>
   </>}

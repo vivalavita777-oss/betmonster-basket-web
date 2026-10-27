@@ -1244,3 +1244,40 @@ test('integrated review keeps final player boxscores separate from pregame appea
  await page.getByRole('group',{name:'Расчёт матча',exact:true}).getByRole('button',{name:'Финальный счёт',exact:true}).click();
  await expect(page.locator('[data-result=home]')).toHaveText(String(summary.game.home_score));await expect(page.locator('.market-pick')).toHaveCount(0);
 });
+
+
+test('release branding directories final quarters and segment explanations use real API data',async({page},info)=>{
+ test.setTimeout(240000);const errors:string[]=[],failures:string[]=[];page.on('pageerror',e=>errors.push(e.message));page.on('response',r=>{if(r.url().includes('/api/backend/api/v2/')&&r.status()>=400)failures.push(r.status()+' '+r.url())});
+ if(info.project.name==='chromium')await page.setViewportSize({width:1760,height:1100});
+ const summaryWait=page.waitForResponse(r=>r.url().includes('/games/nba/2027/0022600118/summary'));
+ await page.goto('/games/nba/2027/0022600118?lang=ru');const summary=await (await summaryWait).json();
+ await expect(page.locator('.logo img')).toHaveAttribute('src','/icons/per100-logo.webp');
+ await expect(page.locator('.roster tbody tr').first()).toBeVisible({timeout:60000});
+ await page.getByRole('group',{name:'Расчёт матча',exact:true}).getByRole('button',{name:'Финальный счёт',exact:true}).click();
+ await expect(page.locator('[data-result=total]')).toHaveText(String(summary.game.home_score+summary.game.away_score));
+ await expect(page.locator('.final-quarters')).toContainText(summary.game.team_home_q['1']+':'+summary.game.team_away_q['1']);
+ await expect(page.locator('.market-tiles')).not.toContainText('Actual');await expect(page.locator('.market-tiles')).not.toContainText('Факт');
+ await page.screenshot({path:`reports/branding-final-${info.project.name}.png`,fullPage:false});
+ await page.getByRole('tab',{name:'Отрезки',exact:true}).click();await expect(page.locator('.segment-table tbody tr').first()).toBeVisible({timeout:60000});
+ const headings=page.locator('.segment-table th');await expect(headings).toContainText(['Segment','N Team/Opp','PF / G','PA / G','Total','PPP','2PM / 2PA','2PT%','3PM / 3PA','3PT%','Sec/Poss','TOV','OREB','DREB','Fouls']);
+ expect(await headings.evaluateAll(nodes=>nodes.every(n=>n.querySelector('button[title]')?.getAttribute('title')))).toBe(true);
+ const row=page.locator('.segment-table tbody tr').first();const pf=Number(await row.locator('td').nth(2).innerText()),pa=Number(await row.locator('td').nth(3).innerText());expect(Number(await row.locator('td').nth(4).innerText())).toBeCloseTo(pf+pa,1);
+ const teamChoice=page.getByRole('group',{name:'Команда отрезков',exact:true}).getByRole('button',{pressed:true});expect(await teamChoice.evaluate(el=>getComputedStyle(el).backgroundColor)).toBe('rgb(141, 54, 225)');
+ await page.screenshot({path:`reports/branding-segments-${info.project.name}.png`,fullPage:false});
+ await page.getByRole('group',{name:'Тип отрезков',exact:true}).getByRole('button',{name:'Игроки',exact:true}).click();await expect(page.locator('.personal-table tbody tr').first()).toBeVisible({timeout:60000});
+ expect(await page.locator('.personal-table tbody tr').first().locator('td').nth(1).innerText()).toMatch(/^(?:\d+\.\d{2}|—) \/ (?:\d+\.\d{2}|—)$/);
+ await page.getByRole('tab',{name:'Данные и методика',exact:true}).click();await expect(page.locator('.match-guide article')).toHaveCount(8);await expect(page.locator('.match-guide')).toContainText('7.53');
+ for(const slug of ['nba','acb-liga','euroleague','nbl']){
+  const responseWait=page.waitForResponse(r=>r.url().includes(`/leagues/${slug}/2027/directory?kind=teams`));
+  await page.goto(`/leagues/${slug}?view=teams&season=2027&lang=ru`);const response=await responseWait;expect(response.status()).toBe(200);const teams=await response.json();
+  await expect(page.locator('.directory table tbody tr')).toHaveCount(teams.teams.length);expect(teams.teams.length).toBeGreaterThan(0);
+  const team=teams.teams.find((t:any)=>t.games>0);const playersWait=page.waitForResponse(r=>r.url().includes(`/leagues/${slug}/2027/directory?kind=players`));
+  await page.goto(`/leagues/${slug}?view=players&season=2027&team=${encodeURIComponent(team.team_name)}&lang=ru`);const players=await (await playersWait).json();
+  await expect(page.locator('.directory table tbody tr')).toHaveCount(players.players.length);expect(players.players.every((p:any)=>p.gp>0)).toBe(true);expect(players.players.length).toBeGreaterThan(0);
+  await page.locator('.directory table tbody tr').first().getByRole('link').first().click();await expect(page.locator('.generic-player')).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ }
+ await page.screenshot({path:`reports/branding-directory-${info.project.name}.png`,fullPage:false});
+ await page.locator('.nav').getByRole('button',{name:/NBA/}).click();await expect(page.locator('.league-dropdown')).toBeVisible();await expect(page.locator('.league-dropdown a')).toHaveText(['Расписание','Команды','Игроки']);await page.keyboard.press('Escape');await expect(page.locator('.league-dropdown')).toHaveCount(0);
+ expect(await page.locator('img.team-logo').evaluateAll(nodes=>nodes.every((n:any)=>n.complete&&n.naturalWidth>0))).toBe(true);expect(errors).toEqual([]);expect(failures).toEqual([]);
+});

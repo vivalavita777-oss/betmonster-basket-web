@@ -1,6 +1,6 @@
-const SHELL_CACHE = "per100-shell-v1";
-const STATIC_CACHE = "per100-static-v1";
-const PAGE_CACHE = "per100-pages-v1";
+const SHELL_CACHE = "per100-shell-v2";
+const STATIC_CACHE = "per100-static-v2";
+const PAGE_CACHE = "per100-pages-v2";
 const SHELL = ["/", "/offline", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png"];
 
 self.addEventListener("install", (event) => {

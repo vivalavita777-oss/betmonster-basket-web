@@ -16,7 +16,7 @@ function mockRead(){
 
 it('shows personal on/off and shots with NBA six-minute choices and lazy details',async()=>{
  const fetch=mockRead();render(<PlayerSegments base="/api/v2/games/nba/2027/test" home="Home" away="Away" nba/>);
- await screen.findByText('4.0');expect(screen.getByText('3:00 / 2:00')).toBeTruthy();
+ await screen.findByText('4.0');expect(screen.getByText('3.00 / 2.00')).toBeTruthy();
  expect(screen.queryByRole('columnheader',{name:'AST'})).toBeNull();
  fireEvent.click(screen.getByRole('button',{name:/More stats|Ещё показатели/}));expect(screen.getByRole('columnheader',{name:'AST'})).toBeTruthy();
  fireEvent.click(screen.getByRole('button',{name:'6:00'}));

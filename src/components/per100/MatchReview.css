@@ -520,3 +520,15 @@
 .per100 .mc-review table th,.per100 .mc-review table td{display:table-cell}
 .per100 .mc-review .pair-table,.per100 .mc-review .mean-table{min-width:0}
 .per100 .mc-review .personal-efficiency .pair-table td:first-child{white-space:normal}
+
+/* Team choice is distinct from sample / venue controls. */
+.review [data-testid=review-segment-filters] .team-selector button{font-size:14px;padding:8px 12px}
+.review [data-testid=review-segment-filters] .team-selector button.active{background:#8d36e1;border-color:#c08bff;color:#fff}
+.review .final-quarters{display:block;font-size:14px;line-height:1.5;color:#bcd0e4;white-space:normal}
+.review .market-projection:has(.final-quarters){flex-wrap:wrap;align-items:baseline}
+.review .segment-table th .help{margin-left:4px;font-size:10px;min-width:16px;width:16px;height:16px}
+.review .match-guide{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+.review .match-guide article{border:1px solid #30465e;border-radius:10px;padding:18px;background:#0c1e30}
+.review .match-guide h3{font-size:18px;margin:0 0 10px}
+.review .match-guide p{font-size:15px;line-height:1.65;color:#c4d6e7;margin:0}
+@media(max-width:780px){.review .match-guide{grid-template-columns:1fr}}

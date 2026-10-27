@@ -3,6 +3,7 @@
 import {useEffect,useRef,useState} from 'react';
 import Link from 'next/link';
 import type {League,Leagues,Schedule as ScheduleDTO,ScheduleGame} from '@/lib/per100/types';
+import {TeamLogo} from './TeamLogo';
 import {useLocale} from './Per100Shell';
 
 type ScheduleFilter='auto'|'all'|'live'|'scheduled'|'finished';
@@ -150,7 +151,7 @@ export function Schedule({initialSeason,initialLeague,leaguePage=false}:{initial
    <div className="game-top"><span>{formatGameDate(game.game_date,lang)} · {game.league}</span><span className={`tag ${game.status==='finished'?'green':game.status==='live'?'red':'gold'}`}>{game.status||'—'}</span></div>
    {[[game.home_team,game.home_score],[game.away_team,game.away_score]].map(([name,score],index)=>{
     const teamName=typeof name==='string'&&name?name:'—';
-    return <div key={index} className="game-team"><span className="abbr">{teamName==='—'?'—':teamName.slice(0,3).toUpperCase()}</span>{teamName}<span className="score">{score??(projected?(index===0?prediction?.home:prediction?.away):null)??'—'}</span></div>;
+    return <div key={index} className="game-team"><TeamLogo team={teamName} league={game.league_slug}/>{teamName}<span className="score">{score??(projected?(index===0?prediction?.home:prediction?.away):null)??'—'}</span></div>;
    })}
    <div className="small">{Object.keys(game.team_home_q||{}).map(quarter=><span key={quarter} style={{marginRight:12}}>Q{quarter} {game.team_home_q?.[quarter]??'—'}:{game.team_away_q?.[quarter]??'—'}</span>)}</div>
    {projected&&<div className="small mc-schedule-projection">{t('Прогноз','Projection')} M2 · {calculation?.stage==='CONFIRMED'?t('Подтверждённый состав','Confirmed lineup'):t('Ожидаемый состав','Expected lineup')} · {t('Тотал','Total')} {prediction?.total??'—'}</div>}

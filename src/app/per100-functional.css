@@ -229,3 +229,23 @@
 .per100 .mc-players .mc-player-table{min-width:1300px}
 @media(max-width:1000px){.per100 .mc-roster-history-metrics{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:600px){.per100 .mc-roster-help{align-items:flex-start;flex-direction:column;gap:9px}.per100 .mc-roster-history{padding:11px}.per100 .mc-roster-history-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.per100 .mc-roster-history-metrics b{font-size:21px}}
+
+.per100 .logo img{display:block;object-fit:contain;width:180px;height:45px}
+.per100 .league-nav{position:relative;flex-shrink:0}
+.per100 .league-dropdown{position:absolute;top:calc(100% + 8px);left:0;z-index:150;min-width:160px;border:1px solid #36526b;border-radius:10px;padding:6px;background:#102236;box-shadow:0 12px 28px #0009}
+.per100 .league-dropdown a{display:block;padding:10px 14px;border-radius:6px;color:#edf3fc;text-decoration:none;font-size:14px}
+.per100 .league-dropdown a:hover,.per100 .league-dropdown a:focus{background:#24577a}
+.per100 .team-logo{display:inline-block;object-fit:contain;flex-shrink:0;vertical-align:middle}
+.per100 .team-initial{display:inline-flex;align-items:center;justify-content:center;border-radius:50%;background:#1f3b51;font-size:12px;color:#bcd3e5}
+.per100 .team-identity,.review .match-team-name{display:inline-flex;align-items:center;gap:10px}
+.per100 .directory{max-width:1700px;margin:0 auto}.per100 .directory-tools{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:18px}
+.per100 .directory-tools a{padding:8px 13px;background:#173d58;border:1px solid #286888;border-radius:7px;text-decoration:none;color:#eaf6ff}.per100 .directory-tools a.active{background:#087bab}
+.per100 .directory table{width:100%;border-collapse:collapse}.per100 .directory th,.per100 .directory td{padding:12px 10px;border-bottom:1px solid #2b435a;text-align:right}
+.per100 .directory th:first-child,.per100 .directory td:first-child{text-align:left}.per100 .directory a{color:#d7edff}.per100 .directory .table-scroll{overflow:auto}
+.per100 .directory-detail{margin:20px 0;padding:20px;border:1px solid #36526b;background:#0e2134;border-radius:12px}.per100 .directory-detail h2{display:flex;align-items:center;gap:14px}
+.per100 .directory .generic-player{width:72px;height:72px;border-radius:50%;background:#1b3a54;flex-shrink:0}
+.per100 .directory-stats{display:flex;gap:25px;flex-wrap:wrap;margin:15px 0}.per100 .directory-stats b{display:block;font-size:24px;color:#f2f7fc}.per100 .directory-caption{color:#abc1d5;font-size:13px;margin:12px 0}
+@media(max-width:780px){.per100 .logo img{width:140px;height:35px}.per100 .nav{overflow:visible;flex-wrap:wrap}.per100 .league-dropdown{position:absolute}.per100 .directory th,.per100 .directory td{font-size:13px;padding:10px 7px}}
+
+.per100 .nav{overflow:visible;min-width:0}.per100 .top{z-index:200}
+.per100 .directory table{display:table;min-width:700px}.per100 .directory thead{display:table-header-group}.per100 .directory tbody{display:table-row-group}.per100 .directory tr{display:table-row}.per100 .directory th,.per100 .directory td{display:table-cell}
