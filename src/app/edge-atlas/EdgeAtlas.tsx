@@ -1,150 +1,215 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useState } from 'react';
+import { AtlasLab, OpenCell } from './AtlasLab';
+import { address, Card, Catalog, Cell, cellLabel, COLS, EDGES, Filter, interval, label, Matrix, MatrixTab, Metric,
+  MOVEMENT, num, pct, Tab, TABS, useAtlas, winsLosses } from './atlasData';
 import css from './edgeAtlas.module.css';
 
-const API = '/api/backend/api/v1/public/basket/edge-atlas';
-const MODES = [
-  ['best','Лучшие направления',''], ['teams','Команды',''],
-  ['prematch','Прематч','EXP,CONF,PREMATCH_SNAPSHOT'], ['past','Исторические','PAST_ORACLE,PERIODS_ONLY,NCAA_PAST'],
-  ['live','LIVE M4','LIVE_M4'], ['period','Team Period','TEAM_PERIOD,PERIODS_ONLY'],
-  ['movement','Line Movement','LINE_MOVEMENT,NCAA_MOVEMENT'], ['ncaa','NCAA','NCAA_PAST,NCAA_MOVEMENT'],
-] as const;
-const FIELDS = [
-  ['league','Лига'],['season','Сезон'],['cohort','Выборка'],['family','Режим расчёта'],['model','Модель'],
-  ['model_version','Версия модели'],['source','Источник'],['period','Период'],['market','Рынок'],['side','Сторона'],
-  ['favorite_band','Цена фаворита'],['favorite_side','Сторона фаворита'],['score_state','Состояние счёта'],
-  ['timing_quality','Проверка времени'],['settlement_scope','Условия расчёта'],
-] as const;
-const THRESHOLDS = [0, ...Array.from({length:12}, (_,i)=>i+1.5)];
-const SIDES = ['OVER','UNDER','HOME','AWAY'];
-const NAMES:Record<string,string>={OVER:'ТБ',UNDER:'ТМ',HOME:'Хозяева',AWAY:'Гости',TOTAL:'Тотал',SPREAD:'Фора',
-  IT1:'ИТ хозяев',IT2:'ИТ гостей',WINNER:'Победитель',UNAVAILABLE:'Не подтверждено'};
+const advanced = [
+  ['model_version','Версия модели'],['scope','Расчёт исхода'],['timing_quality','Доступность по времени'],
+  ['favorite_band','Коэффициент фаворита'],['favorite_side','Сторона фаворита'],['score_state','Состояние счёта'],
+];
 
-type Metrics={n:number;wins:number;losses:number;push:number;hit_rate:number|null;roi:number|null;
-  wilson_low:number|null;wilson_high:number|null;mean_edge:number|null;median_edge:number|null;avg_odds:number|null;
-  priced_n:number;status:string};
-type Slice=Metrics & {kind:'threshold'|'interval';edge_min:number;edge_max:number|null};
-type Cell=Metrics & {id:string;league:string;season:string;model:string;source:string;period:string;market:string;side:string;
-  family:string;venue:string;team_role:string;cohort:string;settlement_scope:string;breakdown?:Slice[];
-  exclusions?:{reason:string;rows:number}[]};
-type Match={game_id:string;home_team:string|null;away_team:string|null;tip_at:string;quote_at:string;calculated_at:string|null;
-  line:number;forecast:number|null;price:number|null;edge:number;fact:number;result:string};
-type Overview={cards:Cell[];facets:Record<string,string[]>};
-type Heat={cells:Cell[];teams?:{league:string;season:string;team:string}[];source_exclusions?:{reason:string;rows:number}[]};
-type MatchList={items:Match[];next_offset:number|null};
-
-function useRead<T>(path:string|null){
-  const [data,setData]=useState<T>(); const [failed,setFailed]=useState(false);
-  useEffect(()=>{
-    setData(undefined);setFailed(false);
-    if(!path)return;
-    const controller=new AbortController();
-    fetch(API+path,{cache:'no-store',signal:controller.signal}).then((r)=>{
-      if(!r.ok)throw Error(String(r.status));
-      return r.json() as Promise<T>;
-    }).then(setData).catch(()=>{if(!controller.signal.aborted)setFailed(true)});
-    return ()=>controller.abort();
-  },[path]);
-  return {data,failed};
+function Select({name, value, options, onChange, all, compact}: {
+  name: string; value: string; options: (string | number)[]; onChange: (value: string)=>void;
+  all?: string; compact?: boolean;
+}) {
+  if (!options.length && all===undefined) return null;
+  return <label className={css.control}>{name}
+    <select aria-label={name} value={value} onChange={event=>onChange(event.target.value)}>
+      {all!==undefined&&<option value="">{all}</option>}
+      {options.map(option=>{
+        const key=String(option);
+        const text=typeof option==='number'?num(option):label(key);
+        return <option title={text} key={key} value={key}>{compact&&text.length>22?text.slice(0,20)+'…':text}</option>;
+      })}
+    </select>
+  </label>;
 }
 
-const pct=(value:number|null)=>value===null?'—':new Intl.NumberFormat('ru',{style:'percent',maximumFractionDigits:1}).format(value);
-const num=(value:number|null)=>value===null?'—':new Intl.NumberFormat('ru',{maximumFractionDigits:2}).format(value);
-const name=(value:string)=>NAMES[value]||value;
-const time=(value:string|null)=>value?new Intl.DateTimeFormat('ru',{timeZone:'Europe/Moscow',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}).format(new Date(value)):'—';
-const wl=(cell:Metrics)=>`${num(cell.wins)} / ${num(cell.losses)} / ${num(cell.push)}`;
-
-function Interval({cell}:{cell:Metrics}){
-  return cell.wilson_low===null?<span>—</span>:<span>{pct(cell.wilson_low)}–{pct(cell.wilson_high)}</span>;
+function display(cell: Cell, metric: Metric) {
+  return metric==='n'?num(cell.n):pct(cell[metric]);
 }
 
-export function EdgeAtlas(){
-  const [mode,setMode]=useState('best'),[filters,setFilters]=useState<Record<string,string>>({});
-  const [edge,setEdge]=useState('1.5'),[minN,setMinN]=useState('0'),[open,setOpen]=useState<string|null>(null);
-  const [kind,setKind]=useState<'threshold'|'interval'>('threshold'),[detailEdge,setDetailEdge]=useState(1.5),[offset,setOffset]=useState(0);
-  const overview=useRead<Overview>('/overview');
-  const options=overview.data?.facets||{};
-  const families=MODES.find(([id])=>id===mode)?.[2]||'';
-  const path=useMemo(()=>{
-    const params=new URLSearchParams(Object.entries(filters).filter(([,value])=>value));
-    params.set('edge',edge);params.set('min_n',minN);
-    if(families&&!params.get('family'))params.set('family',families);
-    if(mode==='ncaa')params.set('league','NCAA');
-    return `/${mode==='teams'?'teams':'heatmap'}?${params}`;
-  },[mode,filters,edge,minN,families]);
-  const heat=useRead<Heat>(path);
-  const detail=useRead<Cell>(open?`/cell?cell_id=${open}`:null);
-  const slices=(detail.data?.breakdown||[]).filter((s)=>s.kind===kind);
-  const selected=slices.find((s)=>s.edge_min===detailEdge);
-  const matchPath=open?`/matches?cell_id=${open}&edge_min=${detailEdge}&offset=${offset}${selected?.edge_max!=null?`&edge_max=${selected.edge_max}`:''}`:null;
-  const games=useRead<MatchList>(matchPath);
-  const rows=Array.from(new Set((heat.data?.cells||[]).map(c=>`${c.period}:${c.market}`))).sort();
-  const update=(key:string,value:string)=>{
-    setFilters(old=>({...old,...(key==='league'||key==='season'?{team:''}:{}),[key]:value}));
-    setOpen(null);
-  };
-  function inspect(id:string){setOpen(id);setDetailEdge(Number(edge));setOffset(0);setKind('threshold')}
-  useEffect(()=>{if(open)document.getElementById('atlas-lab')?.scrollIntoView({block:'start',behavior:'smooth'})},[open]);
+function tone(cell: Cell, metric: Metric) {
+  if(cell.n<20||cell.status==='BELOW_MINIMUM'||(metric!=='n'&&cell[metric]==null))return 'muted';
+  if(metric==='n')return cell.n>=100?'strong':cell.n>=50?'mid':'low';
+  const value=cell[metric]!;
+  const distance=metric==='hit_rate'?value-.5:value;
+  if(distance>=.1)return 'positive';
+  if(distance>=0)return 'even';
+  return distance<=-.08?'negative':'warm';
+}
 
-  return <div className={css.root}>
-    <header className={css.header}>
-      <div><h1>Edge Atlas</h1><p>Прематч и LIVE · исторический проход, ROI и покрытие по рынкам</p></div>
-      <span className={css.context}>Исследование</span>
-    </header>
-    <div className={css.tabs} role="group" aria-label="Раздел Edge Atlas">
-      {MODES.map(([key,label])=><button key={key} aria-pressed={mode===key} onClick={()=>{setMode(key);setFilters({});setOpen(null)}}>{label}</button>)}
-    </div>
-    {mode==='best'&&!!overview.data?.cards.length&&<section className={css.cards} aria-label="Лучшие направления">
-      {overview.data.cards.map(c=><button key={c.id} onClick={()=>inspect(c.id)} className={css.card}>
-        <span>{c.league} · {c.period} · {name(c.market)} · {name(c.side)}</span>
-        <strong>{pct(c.hit_rate)}</strong><span>{name(c.family)} · {c.model} · {c.source}</span>
-        <small>N {c.n} · ROI {pct(c.roi)} · 95% <Interval cell={c}/></small>
-      </button>)}
-    </section>}
-    <section className={css.panel} aria-label="Фильтры">
-      <div className={css.filters}>
-        {FIELDS.map(([key,label])=>{
-          const values=key==='league'&&mode==='ncaa'?['NCAA']:key==='family'&&families?families.split(','):options[key]||[];
-          return <label key={key}>{label}<select aria-label={label} value={filters[key]||''} onChange={e=>update(key,e.target.value)}>
-            <option value="">Все</option>{values.map(v=><option key={v} value={v}>{name(v)}</option>)}
-          </select></label>;
+function Heatmap({matrix,metric,onOpen}: {matrix: Matrix;metric: Metric;onOpen: (cell: Cell)=>void}) {
+  const relative=matrix.context.tab==='teams';
+  const cells=new Map(matrix.cells.map(cell=>[JSON.stringify([cell.axis,cell.market,cell.side]),cell]));
+  return <div className={css.scroll}>
+    <table className={css.heat} aria-label="Тепловая карта">
+      <thead><tr><th scope="col">{relative&&!matrix.context.team?'Команда':'Период'}</th>
+        {COLS.map(([market,side,heading,teamHeading])=><th key={market+side}
+          className={css.heatHeading} scope="col">{relative?teamHeading:heading}</th>)}</tr></thead>
+      <tbody>{matrix.rows.map(axis=><tr key={axis}><th scope="row">{axis}</th>
+        {COLS.map(([market,side,heading,teamHeading])=>{
+          const cell=cells.get(JSON.stringify([axis,market,side]));
+          const title=`${axis} · ${relative?teamHeading:heading}`;
+          if(!cell)return <td key={market+side}><span className={css.noData} title={`${title} · NO_DATA`}>—</span></td>;
+          return <td key={market+side}><button type="button" className={css.tile} data-tone={tone(cell,metric)}
+            data-testid="matrix-cell" data-axis={axis} data-market={market} data-side={side} data-n={cell.n}
+            aria-label={title} disabled={cell.status==='BELOW_MINIMUM'}
+            title={`${title} · N ${cell.n} · W/L ${winsLosses(cell)} · Push ${cell.push} · ${cell.scopes.map(label).join(', ')}`}
+            onClick={()=>onOpen(cell)}>
+            <strong>{display(cell,metric)}</strong><small>{winsLosses(cell)} · N {num(cell.n)}</small>
+          </button></td>;
         })}
-        <label>Минимальный edge<select aria-label="Минимальный edge" value={edge} onChange={e=>{setEdge(e.target.value);setOpen(null)}}>{THRESHOLDS.map(v=><option key={v}>{v}</option>)}</select></label>
-        <label>Минимум матчей<select aria-label="Минимум матчей" value={minN} onChange={e=>{setMinN(e.target.value);setOpen(null)}}>{[0,20,50,100,200].map(v=><option key={v}>{v}</option>)}</select></label>
-        {mode==='teams'&&<><label>Команда<select aria-label="Команда" value={filters.team||''} onChange={e=>update('team',e.target.value)}><option value="">Выберите команду</option>{Array.from(new Set((heat.data?.teams||[]).map(t=>t.team))).map(t=><option key={t}>{t}</option>)}</select></label>
-          <label>Площадка<select value={filters.venue||''} onChange={e=>update('venue',e.target.value)}><option value="">Все</option><option value="HOME">Дома</option><option value="AWAY">В гостях</option></select></label>
-          <label>Роль<select value={filters.team_role||''} onChange={e=>update('team_role',e.target.value)}><option value="">Все</option><option value="FAVORITE">Фаворит</option><option value="UNDERDOG">Андердог</option></select></label></>}
-      </div>
-    </section>
-    <section className={css.panel} aria-label="Тепловая карта">
-      <h2>Период и рынок</h2>
-      {heat.failed?<p role="status">Снимок Edge Atlas недоступен.</p>:!heat.data?<p role="status">Загрузка…</p>:rows.length===0?<div>
-        <p role="status">{mode==='teams'&&!filters.team?`Выберите команду. В каталоге ${heat.data.teams?.length||0} записей.`:'NO_DATA · для выбранных фильтров нет подтверждённых строк.'}</p>
-        {!!heat.data.source_exclusions?.length&&<details><summary>Причины исключения по источникам</summary><ul>{heat.data.source_exclusions.map(x=><li key={x.reason}>{x.reason} · {x.rows}</li>)}</ul></details>}
-        </div>:
-        <div className={css.scroll}><table className={css.grid}><thead><tr><th>Рынок</th>{SIDES.map(s=><th key={s}>{name(s)}</th>)}</tr></thead><tbody>
-          {rows.map(row=>{const [period,market]=row.split(':');return <tr key={row}><th scope="row">{period}<span>{name(market)}</span></th>
-            {SIDES.map(side=>{const cells=heat.data?.cells.filter(c=>c.period===period&&c.market===market&&c.side===side)||[];
-              return <td key={side}>{cells.length===0?<span className={css.empty}>—</span>:cells.map(c=><button key={c.id} className={css.heat} data-status={c.status}
-                style={{backgroundColor:c.n>=20&&c.hit_rate!==null?`rgba(${c.hit_rate>=.5?'34,197,136':'231,110,87'},${Math.min(.47,.07+Math.abs(c.hit_rate-.5)*1.65)})`:undefined}}
-                onClick={()=>inspect(c.id)}><strong>{pct(c.hit_rate)} <small>{wl(c)}</small></strong><span>{c.league} · {name(c.family)} · {c.model} · {c.source}</span><small>N {c.n}{c.venue?` · ${c.venue} · ${c.team_role}`:''}{c.n<50?` · ${c.status}`:''}</small></button>)}</td>;
-            })}</tr>})}
-        </tbody></table></div>}
-    </section>
-    <section className={open?css.panel:css.anchor} id="atlas-lab" aria-label="Edge Lab">
-      {open&&<><div className={css.labHeading}><div><h2>Edge Lab</h2>{detail.data&&<p>{detail.data.league} · {detail.data.model} · {detail.data.period} {name(detail.data.market)} {name(detail.data.side)} · {detail.data.source}</p>}</div><button onClick={()=>setOpen(null)}>Закрыть</button></div>
-        {detail.failed?<p role="status">Ячейка недоступна.</p>:detail.data&&<>
-          <div className={css.tabs}><button aria-pressed={kind==='threshold'} onClick={()=>{setKind('threshold');setOffset(0)}}>Пороги</button><button aria-pressed={kind==='interval'} onClick={()=>{setKind('interval');setOffset(0)}}>Интервалы</button></div>
-          <div className={css.chart} aria-label="Проход по edge">{slices.map(s=><button key={s.edge_min} title={`N ${s.n}, проход ${pct(s.hit_rate)}, ROI ${pct(s.roi)}`} aria-pressed={s.edge_min===detailEdge} onClick={()=>{setDetailEdge(s.edge_min);setOffset(0)}}><i style={{height:s.hit_rate===null?'0':`${100*s.hit_rate}%`}}/><small>{num(s.edge_min)}</small></button>)}</div>
-          {selected&&<p>Edge {num(selected.edge_min)}{selected.edge_max!==null?`–${num(selected.edge_max)}`:'+'} · N {selected.n} · {wl(selected)} · проход {pct(selected.hit_rate)} · ROI {pct(selected.roi)} · 95% <Interval cell={selected}/></p>}
-          <div className={css.scroll}><table className={css.matches}><thead><tr>{['Матч','Старт МСК','Линия','Цена','Прогноз','Edge','Котировка МСК','Расчёт МСК','Факт','Исход'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>
-            {(games.data?.items||[]).map(g=><tr key={g.game_id}><td>{g.home_team&&g.away_team?`${g.home_team} — ${g.away_team}`:g.game_id}</td><td>{time(g.tip_at)}</td><td>{num(g.line)}</td><td>{num(g.price)}</td><td>{num(g.forecast)}</td><td>{num(g.edge)}</td><td>{time(g.quote_at)}</td><td>{time(g.calculated_at)}</td><td>{num(g.fact)}</td><td>{g.result}</td></tr>)}
-          </tbody></table></div>
-          {games.data?.items.length===0&&<p role="status">NO_DATA · матчей в выбранном срезе нет.</p>}
-          <div className={css.pagination}>{offset>0&&<button onClick={()=>setOffset(Math.max(0,offset-40))}>Назад</button>}{games.data?.next_offset!=null&&<button onClick={()=>setOffset(games.data?.next_offset||0)}>Дальше</button>}</div>
-          {!!detail.data.exclusions?.length&&<details><summary>Исключения в источнике</summary><ul>{detail.data.exclusions.map((e,i)=><li key={`${e.reason}-${i}`}>{e.reason} · {e.rows}</li>)}</ul></details>}
-        </>}</>}
-    </section>
+      </tr>)}</tbody>
+    </table>
+  </div>;
+}
+
+function Summary({cards,onOpen}: {cards?: Card[];onOpen: (value: OpenCell)=>void}) {
+  return <section className={css.panel} aria-label="Лучшие направления">
+    <div className={css.panelHead}><div><h2>Лучшие направления</h2>
+      <p>От 50 матчей · сортировка по нижней границе Wilson 95%</p></div></div>
+    {!cards ? <p role="status">Загрузка рейтинга…</p> : cards.length===0 ? <p>В этом сезоне нет направлений с 50 матчами.</p> :
+      <div className={css.cards}>{cards.map(card=><button type="button" className={css.card} key={card.id}
+        onClick={()=>onOpen({cell:card,context:card.context,low:card.cut})}>
+        <span>{card.axis} · {cellLabel(card)} · {card.context.model}</span>
+        <strong>{pct(card.hit_rate)}</strong>
+        <span>{label(card.context.family)} · {label(card.context.source)}{card.cut>0&&
+          ` · ${card.context.tab==='movement'?'|Δ|':'Edge'} ≥ ${num(card.cut)}`}</span>
+        <small>W/L {winsLosses(card)} · N {card.n} · ROI {pct(card.roi)}</small>
+        <small>Wilson 95% · {interval(card)}</small>
+      </button>)}</div>}
+  </section>;
+}
+
+function Coverage({data,matrix,league,season}: {data?: Catalog;matrix?: Matrix;league: string;season: string}) {
+  const japan=league.startsWith('Japan');
+  const key=league.replace('Japan ','');
+  const scope=data?.coverage.japan.matches.filter(row=>row.league===key&&String(row.season)===season)||[];
+  const completed=scope.reduce((n,row)=>n+row.n,0);
+  const attempted=scope.filter(row=>row.attempted).reduce((n,row)=>n+row.n,0);
+  return <details className={css.coverage}><summary>Покрытие данных</summary>
+    {data&&<p>В Redis один снимок сохранился в {data.coverage.redis.lists_length_one} из {data.coverage.redis.lists} списков.</p>}
+    {japan&&<p>AiScore · завершено {num(completed)}, запросы по {num(attempted)}. Для части архива источник вернул HTTP 429.</p>}
+    {!!matrix?.source_exclusions.length&&<ul>{matrix.source_exclusions.map(row=><li key={row.reason}>
+      {row.reason} · {num(row.rows)} строк
+    </li>)}</ul>}
+  </details>;
+}
+
+const emptyContext: Filter={};
+export function EdgeAtlas(){
+  const catalog=useAtlas<Catalog>('/catalog');
+  const [league,setLeague]=useState('NBA');
+  const [season,setSeason]=useState('2027');
+  const [tab,setTab]=useState<Tab>('overview');
+  const [preferences,setPreferences]=useState<Partial<Record<MatrixTab,Filter>>>({});
+  const [edge,setEdge]=useState('1.5');
+  const [liveEdge,setLiveEdge]=useState('1.5');
+  const [movement,setMovement]=useState('5');
+  const [minimum,setMinimum]=useState('0');
+  const [metric,setMetric]=useState<Metric>('hit_rate');
+  const [selection,setSelection]=useState<OpenCell|null>(null);
+  const leagues=Object.keys(catalog?.data?.leagues||{NBA:['2027']});
+  const seasons=catalog?.data?.leagues[league]||['2027'];
+  const filters=tab==='overview'?emptyContext:preferences[tab]||emptyContext;
+  const control=tab==='live' && filters.family==='MARKET_CONTROL';
+  const low=tab==='movement'?Number(movement):tab==='live'?control?0:Number(liveEdge):Number(edge);
+  const matrix=useAtlas<Matrix>(tab==='overview'?null:address('/matrix',{...filters,tab,league,season,edge:low,min_n:minimum}));
+  const ranking=useAtlas<{cards:Card[]}>(tab==='overview'?address('/ranking',{league,season,edge:Number(edge)}):null);
+  const active=matrix?.data;
+  const context=active?.context||filters;
+  const options=active?.choices||{};
+  const isControl=control||context.family==='MARKET_CONTROL';
+  const isMovement=tab==='movement';
+
+  function filter(key: string,value: string){
+    if(tab==='overview')return;
+    setPreferences(previous=>({...previous,[tab]:{...context,[key]:value}}));
+    setSelection(null);
+  }
+  function open(cell: Cell) {
+    if(active) setSelection({cell,context:active.context,low:active.context.family==='MARKET_CONTROL'?0:low});
+  }
+  function changeTab(next:Tab) {setTab(next);setSelection(null)}
+  const field=(key:string,name:string,all?:string,compact?:boolean)=>
+    <Select key={key} name={name} value={context[key]||''} options={options[key]||[]}
+      all={all} compact={compact} onChange={value=>filter(key,value)} />;
+  const currentLabel=TABS.find(([key])=>key===tab)?.[1];
+  return <div className={css.root}>
+    <header className={css.hero}>
+      <div><p className={css.brand}>PER100 / EDGE ATLAS</p><h1>Лаборатория edge</h1>
+        <p>Проход и ROI по историческим линиям с детализацией до матча.</p></div>
+    </header>
+    <div className={css.leagueBar}>
+      <Select name="Лига" value={league} options={leagues} onChange={value=>{
+        setLeague(value);
+        const available=catalog?.data?.leagues[value]||[];
+        setSeason(available.includes(season)?season:available[0]||'2027');
+        setSelection(null);
+      }} />
+      <Select name="Сезон" value={season} options={seasons} onChange={value=>{setSeason(value);setSelection(null)}} />
+    </div>
+    <nav className={css.tabs} aria-label="Раздел Edge Atlas">
+      {TABS.map(([key,title])=><button key={key} type="button" aria-pressed={tab===key} onClick={()=>changeTab(key)}>{title}</button>)}
+    </nav>
+    {tab==='overview'
+      ? ranking?.failed ? <p role="status">Рейтинг недоступен.</p> : <Summary cards={ranking?.data?.cards} onOpen={setSelection}/>
+      : <section aria-label="Аналитическая выборка" className={css.panel}>
+        <div className={css.panelHead}><div><h2>{currentLabel}</h2>
+          {tab==='live'&&<p>Контрольная точка и целевой период выбираются отдельно.</p>}
+          {isMovement&&<p>Изменение полной линии относительно выбранной базы.</p>}
+          {tab==='teams'&&<p>Фора и индивидуальные тоталы показаны со стороны команды в строке.</p>}
+        </div></div>
+        <div className={css.filters}>
+          {field('family',tab==='live'?'LIVE-выборка':'Режим данных')}
+          {field('model','Модель')}
+          {field('source','Источник котировок')}
+          {field('cohort','Когорта')}
+          {tab==='live'&&field('checkpoint','Контрольная точка')}
+          {tab==='live'&&field('target_period','Целевой период','Все')}
+          {isMovement&&field('movement_base','База сравнения')}
+          {isMovement&&field('movement_mode','Режим движения')}
+          {isMovement&&field('movement_direction','Направление','Оба')}
+          {isMovement&&field('movement_phase','Игровой отрезок','Все')}
+          {isMovement&&!!options.movement_point?.length&&field('movement_point','Игровое время','Все')}
+          {(tab!=='live'||(!isControl&&context.family))&&<Select name={isMovement?'Минимум |Δ|':'Минимум edge'} value={String(low)}
+            options={isMovement?MOVEMENT:EDGES} onChange={value=>{
+              if(tab==='live')setLiveEdge(value);
+              else if(isMovement)setMovement(value);else setEdge(value);
+              setSelection(null);
+            }} />}
+          <Select name="Минимум матчей" value={minimum} options={[0,20,50,100,200]}
+            onChange={value=>{setMinimum(value);setSelection(null)}}/>
+          <label className={css.control}>Окраска<select value={metric} onChange={e=>setMetric(e.target.value as Metric)}>
+            <option value="hit_rate">Проход</option><option value="roi">ROI</option><option value="n">Размер выборки</option>
+          </select></label>
+        </div>
+        {tab==='teams'&&<div className={css.filters}>
+          <Select name="Команда" value={context.team||''} options={active?.teams||[]} all="Все команды" onChange={value=>filter('team',value)} />
+          {!context.team&&field('team_period','Период')}
+          {field('venue','Площадка','Все')}
+          {field('team_role','Роль команды','Все')}
+        </div>}
+        <details className={css.extra}><summary>Дополнительные фильтры</summary>
+          <div className={css.filters}>{advanced.map(([key,title])=>field(key,title,
+            ['favorite_band','favorite_side','score_state'].includes(key)?'Все':undefined,key==='model_version'))}</div>
+        </details>
+        {matrix?.failed ? <p role="status">Снимок Edge Atlas недоступен.</p> : !active ? <p role="status">Загрузка карты…</p> :
+          <>
+            {active.status==='NO_DATA'&&<p className={css.notice} role="status">NO_DATA · {
+              tab==='live'&&context.family!=='MARKET_CONTROL'
+                ? 'Нет пар с подтверждённой публикацией прогноза до котировки.'
+                : 'Нет наблюдений для этой выборки и порога.'}</p>}
+            {!!active.rows.length&&<Heatmap matrix={active} metric={metric} onOpen={open}/>}
+            <div className={css.legend}><span><i data-color="gray" />N &lt; 20 · малая выборка</span>
+              <span>N 20–49 · исследование</span><span>— · нет данных для показателя</span></div>
+          </>}
+      </section>}
+    {selection&&<AtlasLab key={selection.cell.id} selection={selection} onClose={()=>setSelection(null)}/>}
+    <Coverage data={catalog?.data} matrix={active} league={league} season={season}/>
   </div>;
 }
