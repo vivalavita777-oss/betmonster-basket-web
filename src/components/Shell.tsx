@@ -7,6 +7,7 @@ const nav = [
   { href: "/live", label: "Live" },
   { href: "/signals", label: "Signals" },
   { href: "/performance", label: "Stats" },
+  { href: "/edge-atlas", label: "Edge Atlas" },
   { href: "/alerts", label: "Alerts" }
 ];
 
