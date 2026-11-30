@@ -84,7 +84,9 @@ export function AtlasLab({selection, onClose}: {selection: OpenCell; onClose: ()
             return <tr key={match.game_id} data-game-id={match.game_id}>
               <td>{time(match.tip_at)}</td>
               <td>{link?<Link href={`/match/${encodeURIComponent(match.game_id)}`}>{title}</Link>:title}
-                <small className={css.gameId}>{match.game_id}{match.team_venue && ` · ${label(match.team_venue)}`}</small></td>
+                <small className={css.gameId} title={match.model_version || undefined}>{match.game_id}
+                  {match.team_venue && ` · ${label(match.team_venue)}`}
+                  {match.timing_quality?.endsWith('_AFTER_TIP') && ` · ${label(match.timing_quality)}`}</small></td>
               <td>{num(match.line)}</td>
               {isMovement?<><td title={time(match.anchor_at)}>{num(match.anchor_line)}</td><td>{num(match.movement_delta)}</td></> :
                 !control&&<><td>{num(match.forecast)}</td><td>{num(match.edge)}</td></>}

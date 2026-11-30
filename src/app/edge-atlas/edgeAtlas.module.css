@@ -46,6 +46,8 @@
 .coverage ul {margin:5px 0 0;padding-left:17px}
 .notice {padding:8px 10px;background:#edf3f9;border-left:3px solid #94aac4;border-radius:5px}
 .root .sliceBasis {display:flex;gap:3px 14px;flex-wrap:wrap;margin:5px 0 10px;color:var(--atlas-muted);font-size:12px}
+.boards {display:grid;gap:11px}
+.board {min-width:0;border-top:1px solid var(--atlas-line);padding-block:11px 1px}
 .scroll {max-width:100%;overflow:auto;overscroll-behavior-inline:contain}
 .root table {border-collapse:separate;border-spacing:3px;width:100%;font-size:12px;text-align:left;color:var(--atlas-ink)}
 .root :is(.heat,.cuts,.matches) {display:table;background:white;border:0}

@@ -13,7 +13,8 @@ async function change(page,label,value) {
   const field = page.getByLabel(label,{exact:true});
   await field.waitFor();
   if (await field.inputValue() === value) return;
-  await Promise.all([page.waitForResponse(r=>r.url().includes(api+'/matrix') && r.ok()),field.selectOption(value)]);
+  await Promise.all([page.waitForResponse(r=>['/matrix','/boards'].some(p=>r.url().includes(api+p)) && r.ok()),
+    field.selectOption(value)]);
   await field.waitFor();
   assert.equal(await field.inputValue(),value);
 }
@@ -78,16 +79,29 @@ async function run(browser,device,width,height) {
 
   await tab(page,'Прематч');
   await change(page,'Режим данных','EXP');
-  await change(page,'Модель','m4');
   await change(page,'Источник котировок','FONBET');
-  await cell(page,'FT','TOTAL','OVER').waitFor();
+  await page.getByLabel('Модель первой карты',{exact:true}).selectOption('M4');
+  const saved=page.getByTestId('saved-board');
+  const m4=page.getByRole('region',{name:'M4',exact:true});
+  await m4.waitFor();
+  assert.deepEqual(await saved.evaluateAll(nodes=>nodes.map(node=>node.getAttribute('aria-label'))),['M4','M1','M2']);
   await capture(page,device,'prematch');
-  await inspect(page,cell(page,'FT','TOTAL','OVER'));
+  await inspect(page,cell(m4,'FT','TOTAL','OVER'));
+  await change(page,'Режим данных','CONF');
+  await m4.waitFor();
+  assert.equal(await saved.count(),3);
+  await change(page,'Режим данных','PAST_CONF_V2');
+  await m4.getByText('205 матчей',{exact:false}).waitFor();
+  await inspect(page,cell(m4,'FT','TOTAL','OVER'),true);
+  await capture(page,device,'lab');
+  await change(page,'Срез','ROTATION');
+  await page.getByRole('region',{name:'Rotation',exact:true}).waitFor();
+  assert.equal(await saved.count(),1);
+  await cell(page,'Q1','TOTAL','UNDER').waitFor();
 
   await tab(page,'Отрезки игры');
-  await change(page,'Режим данных','PERIODS_ONLY');
-  await change(page,'Модель','Rotation');
   await change(page,'Источник котировок','ODDSPORTAL');
+  assert.equal(await page.getByRole('region',{name:'Team Period',exact:true}).count(),1);
   assert.equal(await page.getByLabel('Лига',{exact:true}).inputValue(),'NBA');
   await cell(page,'Q1','TOTAL','UNDER').waitFor();
   const map=page.getByRole('table',{name:'Тепловая карта'});
@@ -112,8 +126,9 @@ async function run(browser,device,width,height) {
   assert.ok(grid.aligned && grid.visibleHead);
   if(device==='mobile')assert.ok(grid.scrolls&&grid.sticky==='sticky'&&grid.fixed);
   await capture(page,device,'periods');
-  await inspect(page,cell(page,'Q1','TOTAL','UNDER'),true);
-  await capture(page,device,'lab');
+  await inspect(page,cell(page,'Q1','TOTAL','UNDER'));
+  await change(page,'Периоды','HALVES');
+  assert.equal(await cell(page,'Q1','TOTAL','UNDER').count(),0);
 
   await tab(page,'LIVE');
   await change(page,'LIVE-выборка','LIVE_M4');
@@ -147,10 +162,7 @@ async function run(browser,device,width,height) {
 
   await change(page,'Лига','NCAA');
   await tab(page,'Отрезки игры');
-  await change(page,'Режим данных','NCAA_PAST');
-  await change(page,'Модель','Team Period 300 pooled');
-  await change(page,'Источник котировок','ODDSPORTAL');
-  await inspect(page,cell(page,'H1','TOTAL','UNDER'));
+  await page.getByRole('region',{name:'Team Period',exact:true}).waitFor();
   assert.equal(await page.getByLabel('Лига',{exact:true}).inputValue(),'NCAA');
   await page.close();
 }
@@ -161,6 +173,6 @@ async function run(browser,device,width,height) {
   try {
     await run(browser,'desktop',1440,1000);
     await run(browser,'mobile',390,844);
-    console.log('Desktop and mobile: six sections, Exact Edge Lab, paging, venue, LIVE exclusions, NCAA');
+    console.log('Desktop and mobile: all saved versions, three forecast boards, Rotation, Team Period, pagination and LIVE');
   } finally {await browser.close()}
 })().catch(err=>{console.error(err);process.exit(1)});
