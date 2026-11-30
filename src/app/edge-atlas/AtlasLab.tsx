@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
-import { address, Band, Cell, cellLabel, Filter, interval, label, Lab, num, pct, time, useAtlas, winsLosses } from './atlasData';
+import { address, Band, calculationBasis, Cell, cellLabel, Filter, interval, label, Lab, num, pct, time, useAtlas } from './atlasData';
 import css from './edgeAtlas.module.css';
 
 export type OpenCell = { cell: Cell; context: Filter; low: number };
@@ -16,14 +16,14 @@ function CutTable({ title, kind, rows, selected, onSelect }: {
 }) {
   return <section className={css.detailBox}>
     <h3>{title}</h3>
-    <table className={css.cuts}>
+    <div className={css.cutScroll}><table className={css.cuts}>
       <thead><tr><th>Отбор</th><th>N</th><th>Проход</th><th>ROI</th></tr></thead>
       <tbody>{rows.map(row=><tr key={row.low} data-selected={selected.kind === kind && selected.low === row.low}>
         <td><button type="button" aria-pressed={selected.kind === kind && selected.low === row.low}
           onClick={()=>onSelect({kind,low:row.low})}>{cutLabel(row,kind)}</button></td>
         <td>{num(row.n)}</td><td>{pct(row.hit_rate)}</td><td>{pct(row.roi)}</td>
       </tr>)}</tbody>
-    </table>
+    </table></div>
   </section>;
 }
 
@@ -44,7 +44,8 @@ export function AtlasLab({selection, onClose}: {selection: OpenCell; onClose: ()
   function choose(choice: Cut) {setCut(choice);setOffset(0)}
   return <section className={css.panel} ref={heading} aria-label="Edge Lab">
     <div className={css.panelHead}>
-      <div><h2>Edge Lab · {cell.axis} {cellLabel(cell,context.tab==='teams')}</h2><p>{suffix}</p></div>
+      <div><h2>Edge Lab · {cell.axis} {cellLabel(cell,context.tab==='teams')}</h2><p>{suffix}</p>
+        {calculationBasis(context)&&<p>{calculationBasis(context)}</p>}</div>
       <button type="button" className={css.action} onClick={onClose}>Закрыть</button>
     </div>
     {load?.failed ? <p role="status">Не удалось загрузить выборку.</p> : !data || !sample ? <p role="status">Загрузка матчей…</p> : <>

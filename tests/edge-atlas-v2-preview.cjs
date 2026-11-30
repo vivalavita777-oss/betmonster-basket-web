@@ -47,6 +47,10 @@ async function inspect(page,coordinate,verifyPaging=false) {
   assert.equal(await lab.getByTestId('lab-roi').textContent(),data.cell.roi === null ? '—' : ru.format(data.cell.roi));
   const ids = await lab.locator('[data-game-id]').evaluateAll(rows=>rows.map(row=>row.dataset.gameId));
   assert.deepEqual(ids,data.matches.map(row=>row.game_id));
+  assert.ok(await lab.locator('section').locator('table').evaluateAll(tables=>tables.every(table=>{
+    const pane=table.closest('section');
+    return table.getBoundingClientRect().right<=pane.getBoundingClientRect().right +1;
+  })));
 
   if (verifyPaging) {
     const [page2] = await Promise.all([page.waitForResponse(r=>r.url().includes('offset=30')&&r.ok()),

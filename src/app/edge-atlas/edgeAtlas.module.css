@@ -1,3 +1,4 @@
+:global(.per100 main.wrap.edgeAtlasPage):has(> .root) {max-width:none;width:100%;padding-inline:clamp(10px,2vw,32px)}
 .root {
   --atlas-ink: #192a42;
   --atlas-muted: #50627b;
@@ -44,6 +45,7 @@
 .coverage {padding:11px 15px}
 .coverage ul {margin:5px 0 0;padding-left:17px}
 .notice {padding:8px 10px;background:#edf3f9;border-left:3px solid #94aac4;border-radius:5px}
+.root .sliceBasis {display:flex;gap:3px 14px;flex-wrap:wrap;margin:5px 0 10px;color:var(--atlas-muted);font-size:12px}
 .scroll {max-width:100%;overflow:auto;overscroll-behavior-inline:contain}
 .root table {border-collapse:separate;border-spacing:3px;width:100%;font-size:12px;text-align:left;color:var(--atlas-ink)}
 .root :is(.heat,.cuts,.matches) {display:table;background:white;border:0}
@@ -94,7 +96,11 @@
 .detailTables {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
 .detailBox {min-width:0;padding:8px;background:#f5f8fc;border:1px solid var(--atlas-line);border-radius:8px}
 .detailBox h3 {margin-bottom:5px}
-.root .cuts {border-spacing:0;border-radius:6px;overflow:hidden;font-variant-numeric:tabular-nums}
+.root .cuts {border-spacing:0;border-radius:6px;table-layout:fixed;width:100%;min-width:0;max-width:100%;
+  font-variant-numeric:tabular-nums}
+.root .cuts :is(th,td) {white-space:normal;overflow-wrap:anywhere}
+.root .cuts :is(th,td):first-child {width:35%}
+.cutScroll {min-width:0;max-width:100%;overflow-x:auto;border-radius:6px}
 .cuts :is(th,td),.matches :is(th,td) {padding:5px 7px}
 .cuts td {border-bottom:1px solid #e8eef5;text-align:right}
 .cuts td:first-child {text-align:left}

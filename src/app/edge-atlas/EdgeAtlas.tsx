@@ -2,8 +2,8 @@
 
 import { useState } from 'react';
 import { AtlasLab, OpenCell } from './AtlasLab';
-import { address, Card, Catalog, Cell, cellLabel, COLS, EDGES, Filter, interval, label, Matrix, MatrixTab, Metric,
-  MOVEMENT, num, pct, Tab, TABS, useAtlas, winsLosses } from './atlasData';
+import { address, calculationBasis, Card, Catalog, Cell, cellLabel, COLS, EDGES, Filter, interval, label, Matrix, MatrixTab, Metric,
+  MOVEMENT, num, pct, Tab, TABS, time, useAtlas, winsLosses } from './atlasData';
 import css from './edgeAtlas.module.css';
 
 const advanced = [
@@ -11,9 +11,9 @@ const advanced = [
   ['favorite_band','Коэффициент фаворита'],['favorite_side','Сторона фаворита'],['score_state','Состояние счёта'],
 ];
 
-function Select({name, value, options, onChange, all, compact}: {
+function Select({name, value, options, onChange, all, versions}: {
   name: string; value: string; options: (string | number)[]; onChange: (value: string)=>void;
-  all?: string; compact?: boolean;
+  all?: string; versions?: Record<string,number>;
 }) {
   if (!options.length && all===undefined) return null;
   return <label className={css.control}>{name}
@@ -22,7 +22,8 @@ function Select({name, value, options, onChange, all, compact}: {
       {options.map(option=>{
         const key=String(option);
         const text=typeof option==='number'?num(option):label(key);
-        return <option title={text} key={key} value={key}>{compact&&text.length>22?text.slice(0,20)+'…':text}</option>;
+        const shown=versions&&text.length>22?`${text.slice(0,9)}…${key in versions?` · N ${versions[key]}`:''}`:text;
+        return <option title={text} key={key} value={key}>{shown}</option>;
       })}
     </select>
   </label>;
@@ -91,9 +92,11 @@ function Coverage({data,matrix,league,season}: {data?: Catalog;matrix?: Matrix;l
   const scope=data?.coverage.japan.matches.filter(row=>row.league===key&&String(row.season)===season)||[];
   const completed=scope.reduce((n,row)=>n+row.n,0);
   const attempted=scope.filter(row=>row.attempted).reduce((n,row)=>n+row.n,0);
+  const nba=league==='NBA'&&season==='2027'?data?.coverage.nba_database?.cohorts:undefined;
   return <details className={css.coverage}><summary>Покрытие данных</summary>
     {data&&<p>В Redis один снимок сохранился в {data.coverage.redis.lists_length_one} из {data.coverage.redis.lists} списков.</p>}
     {japan&&<p>AiScore · завершено {num(completed)}, запросы по {num(attempted)}. Для части архива источник вернул HTTP 429.</p>}
+    {nba&&Object.entries(nba).map(([cohort,v])=><p key={cohort}>{label(cohort)} · {v.finished} завершённых · PAST как CONF {v.fields.all1_past_research.n} · EXP {v.fields.calculation_exp.n} · CONF {v.fields.calculation_conf.n} · последняя игра с OddsPortal {time(v.fields.oddsportal.latest)} МСК.</p>)}
     {!!matrix?.source_exclusions.length&&<ul>{matrix.source_exclusions.map(row=><li key={row.reason}>
       {row.reason} · {num(row.rows)} строк
     </li>)}</ul>}
@@ -135,9 +138,9 @@ export function EdgeAtlas(){
     if(active) setSelection({cell,context:active.context,low:active.context.family==='MARKET_CONTROL'?0:low});
   }
   function changeTab(next:Tab) {setTab(next);setSelection(null)}
-  const field=(key:string,name:string,all?:string,compact?:boolean)=>
+  const field=(key:string,name:string,all?:string)=>
     <Select key={key} name={name} value={context[key]||''} options={options[key]||[]}
-      all={all} compact={compact} onChange={value=>filter(key,value)} />;
+      all={all} versions={key==='model_version'?active?.coverage?.by_version:undefined} onChange={value=>filter(key,value)} />;
   const currentLabel=TABS.find(([key])=>key===tab)?.[1];
   return <div className={css.root}>
     <header className={css.hero}>
@@ -196,10 +199,16 @@ export function EdgeAtlas(){
         </div>}
         <details className={css.extra}><summary>Дополнительные фильтры</summary>
           <div className={css.filters}>{advanced.map(([key,title])=>field(key,title,
-            ['favorite_band','favorite_side','score_state'].includes(key)?'Все':undefined,key==='model_version'))}</div>
+            ['favorite_band','favorite_side','score_state'].includes(key)?'Все':undefined))}</div>
         </details>
         {matrix?.failed ? <p role="status">Снимок Edge Atlas недоступен.</p> : !active ? <p role="status">Загрузка карты…</p> :
           <>
+            {active.coverage&&active.coverage.eligible_games>0&&<p className={css.sliceBasis}>
+              {calculationBasis(context)&&<span>{calculationBasis(context)}</span>}
+              <span>{num(active.coverage.eligible_games)} матчей до отбора по рынку, стороне и edge
+              {active.coverage.latest&&` · последний ${time(active.coverage.latest)} МСК`}
+              {active.coverage.versions>1&&` · по всем версиям ${num(active.coverage.all_versions_games)} матчей (${active.coverage.versions} версий)`}</span>
+            </p>}
             {active.status==='NO_DATA'&&<p className={css.notice} role="status">NO_DATA · {
               tab==='live'&&context.family!=='MARKET_CONTROL'
                 ? 'Нет пар с подтверждённой публикацией прогноза до котировки.'

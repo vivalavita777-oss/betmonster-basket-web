@@ -18,13 +18,16 @@ export type Cell = Sample & {id: string; axis: string; market: string; side: str
 export type Card = Cell & {context: Filter; cut: number};
 export type Matrix = {
   context: Filter; choices: Record<string, string[]>; rows: string[]; cells: Cell[]; teams: string[];
+  coverage?: {eligible_games: number; all_versions_games: number; versions: number; latest: string | null;
+    by_version: Record<string,number>};
   source_exclusions: {reason: string; rows: number}[]; status: string;
 };
 export type Catalog = {
   leagues: Record<string, string[]>;
   coverage: {redis: {lists: number; lists_length_one: number}; japan: {attempted_games: number;
     matches: {league: string; season: number; attempted: boolean; n: number}[];
-    quotes: {league: string; season: number; market: string; status: string; n: number}[]}};
+    quotes: {league: string; season: number; market: string; status: string; n: number}[]};
+    nba_database?: {cohorts: Record<string,{finished:number; fields: Record<string,{n:number;latest:string|null}>}>}};
 };
 export type Band = Sample & {low: number; high: number | null};
 export type Match = {
@@ -38,6 +41,8 @@ export type Lab = {context: Filter; cell: Cell; thresholds: Band[]; intervals: B
 const LABELS: Record<string, string> = {
   Euroleague: 'Евролига', 'ACB Liga': 'ACB · Испания', 'Japan B1': 'Япония B1', 'Japan B2': 'Япония B2',
   PREMATCH_SNAPSHOT: 'Прематч · архив', PAST_ORACLE: 'PAST Oracle', PERIODS_ONLY: 'Periods Only',
+  PAST_CONF_V2: 'PAST как CONF · БД', TEAM_PERIOD_SAVED: 'Team Period · до матча',
+  TEAM_PERIOD_BACKFILL: 'Team Period · восстановленный',
   NCAA_PAST: 'NCAA PAST', NCAA_MOVEMENT: 'NCAA · 35:00', LINE_MOVEMENT: 'Архив правил V3',
   MARKET_MOVEMENT: 'Наблюдаемое движение', MARKET_EXTREMA: 'Экстремумы · ретроспектива',
   LIVE_M4: 'LIVE M4', TEAM_PERIOD: 'LIVE Team Period', MARKET_CONTROL: 'Контроль рынка',
@@ -51,6 +56,7 @@ const LABELS: Record<string, string> = {
   REPEAT_CROSSING: 'Повторное пересечение', UP: 'Рост линии', DOWN: 'Снижение линии',
   HOME: 'Дома', AWAY: 'В гостях', FAVORITE: 'Фаворит', UNDERDOG: 'Андердог',
   ASOF_ORACLE: 'История до игры · состав из протокола', PRETIP_CHECKED: 'До начала матча',
+  TEAM_HISTORY_EXCLUSIVE: 'История команд до игры',
   FT_INCLUDING_OT: 'Матч с ОТ', FT_EXCLUDING_OT: 'Матч без ОТ',
   FIRST_HALF_ONLY: 'Первая половина', SECOND_HALF_INCLUDING_OT: 'Вторая половина с ОТ',
   SECOND_HALF_EXCLUDING_OT: 'Вторая половина без ОТ',
@@ -63,6 +69,19 @@ const LABELS: Record<string, string> = {
   WIN: 'Выигрыш', LOSS: 'Проигрыш', PUSH: 'Возврат', HALF_WIN: '½ выигрыша', HALF_LOSS: '½ проигрыша',
 };
 export const label = (value: string) => LABELS[value] || value;
+export const calculationBasis = (context: Filter) => {
+  if (context.family === 'PERIODS_ONLY') return context.model === 'Rotation'
+    ? 'Periods Only PAST · пятёрки из послематчевого протокола, прогнозные минуты по истории до игры'
+    : 'Periods Only · прогноз по истории команд';
+  return ({
+    PAST_CONF_V2: 'PostgreSQL · all1_past_research · математика CONF, заявка из послематчевого протокола',
+    PAST_ORACLE: 'Замороженный архив PAST Oracle',
+    EXP: 'PostgreSQL · сохранённый EXP',
+    CONF: 'PostgreSQL · сохранённый CONF до старта',
+    TEAM_PERIOD_SAVED: 'PostgreSQL · team_period · командный прогноз сохранён до старта',
+    TEAM_PERIOD_BACKFILL: 'PostgreSQL · team_period · восстановление по истории команд до старта',
+  } as Record<string,string>)[context.family];
+};
 const numberFormat = new Intl.NumberFormat('ru', {maximumFractionDigits: 2});
 const pctFormat = new Intl.NumberFormat('ru', {style: 'percent', maximumFractionDigits: 1});
 const msk = new Intl.DateTimeFormat('ru', {timeZone: 'Europe/Moscow', day:'2-digit', month:'2-digit',
